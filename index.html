@@ -166,7 +166,6 @@
     overflow: hidden; text-overflow: ellipsis; }
   .colhead .livename.chosen { color: var(--accent); }
   .colhead .livename.adj { color: var(--warn); }
-  .colhead .ctl { font-size: 11px; color: var(--accent); }
   .col .grid { --tile: var(--ctile, 115px); gap: 8px; }
   .col .tile .meta { padding: 5px 7px; }
   .col .tile .name { font-size: 13px; }
@@ -218,6 +217,13 @@
   #faceFloat .ffoot button { margin-left: auto; background: none; border: 1px solid var(--tipline); color: var(--tiptxt); border-radius: 7px; width: 24px; height: 22px;
     display: grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
   #faceFloat .ffoot button .ic { width: 13px; height: 13px; }
+  #faceFloat .ffoot button + button { margin-left: 0; }
+  #faceFloat .ffoot button.fkader, #faceFloat .fkader { width: auto; height: 22px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px;
+    background: none; border: 1px solid var(--tipline); color: var(--tiptxt); border-radius: 7px; cursor: pointer; flex: none;
+    font: inherit; font-size: 11.5px; font-weight: 500; }
+  #faceFloat .fkader:hover, #faceFloat .ffoot button:hover { border-color: var(--tiptxt); }
+  #faceFloat .fkader .ic { width: 13px; height: 13px; }
+  #faceFloat .fmsg .fkader { margin-left: auto; }
   #faceFloat .fmsg { grid-column: 1 / -1; font-size: 12.5px; color: var(--tipmuted); display: flex; align-items: center; gap: 8px; min-height: 40px; }
   @media (max-width: 520px) { #faceFloat { grid-template-columns: 1fr; } #faceFloat .fframe { display: none; } }
   .tile .tb { position: absolute; bottom: 38px; right: 6px; background: var(--okbg); color: var(--oktxt);
@@ -924,7 +930,6 @@
   .card h2 { font-size: 13px; letter-spacing: .5px; }
   .col { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--cardshadow); }
   .col.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring), var(--cardshadow); }
-  .colhead .ctl { font-weight: 600; }
   .tile { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--cardshadow); }
   .tile:hover { border-color: var(--accent); }
   .tile .num { background: var(--ring); color: var(--accent); border-radius: 999px; padding: 1px 8px; }
@@ -2017,7 +2022,7 @@ function renderPresets() {
       const col = document.createElement("div"); col.className = "col" + (c.id === ctrlCam ? " sel" : "") + (midiOnAir(c.id) ? " onair" : "") + (presetLocked(c.id) ? " locked" : "");
       const ln = lastPreset[c.id], lst = ln ? presetState(c.id, ln) : "";
       col.innerHTML = `<div class="colhead" title="Klik om deze camera met de pijltjes of de controller te bedienen">
-        ${camDot(c.id)}<b>${esc(c.name)}</b>${camHotkey(c, i) ? `<span class="key" title="Sneltoets om deze camera te kiezen (instelbaar bij Sneltoetsen in het menu)">${esc(keyLabel(camHotkey(c, i)))}</span>` : ""}${c.id === ctrlCam ? '<span class="ctl" title="Deze camera wordt bediend">●</span>' : ""}${midiOnAir(c.id) ? '<span class="onair" title="Deze camera is op de videomixer gekozen (rode knop)">IN BEELD</span>' : ""}${osdOpen[c.id] ? '<span class="osdtag" title="Het OSD-menu van deze camera staat open (ook in de livestream)">OSD-MENU</span>' : ""}${padPinOn() ? `<button class="padpin${padFixed() === c.id ? " on" : ""}" title="${padFixed() === c.id ? "De Xbox-controller bestuurt vast deze camera. Klik = weer meewisselen met de selectie" : "Klik = de Xbox-controller vast op deze camera zetten (blijft hier, ook als je op het scherm een andere camera kiest)"}" aria-label="Xbox-controller vast op ${esc(c.name)}" aria-pressed="${padFixed() === c.id}">${ic("gamepad")}</button>`
+        ${camDot(c.id)}<b>${esc(c.name)}</b>${camHotkey(c, i) ? `<span class="key" title="Sneltoets om deze camera te kiezen (instelbaar bij Sneltoetsen in het menu)">${esc(keyLabel(camHotkey(c, i)))}</span>` : ""}${midiOnAir(c.id) ? '<span class="onair" title="Deze camera is op de videomixer gekozen (rode knop)">IN BEELD</span>' : ""}${osdOpen[c.id] ? '<span class="osdtag" title="Het OSD-menu van deze camera staat open (ook in de livestream)">OSD-MENU</span>' : ""}${padPinOn() ? `<button class="padpin${padFixed() === c.id ? " on" : ""}" title="${padFixed() === c.id ? "De Xbox-controller bestuurt vast deze camera. Klik = weer meewisselen met de selectie" : "Klik = de Xbox-controller vast op deze camera zetten (blijft hier, ook als je op het scherm een andere camera kiest)"}" aria-label="Xbox-controller vast op ${esc(c.name)}" aria-pressed="${padFixed() === c.id}">${ic("gamepad")}</button>`
           : ""}
         ${presetLocked(c.id) ? `<span class="locktag" title="In beeld en op slot: presets en home zijn geblokkeerd, bewegen met de controller kan wel">${ic("lock")}SLOT</span>` : ""}
         <span class="livename${lst ? " " + lst : ""}">${!ln ? "" : lst === "live" ? "LIVE: " + esc(c.presets[ln] || "preset " + ln) : !tileLabels() ? "" : lst === "adj" ? `Aangepast (was ${esc(c.presets[ln] || "preset " + ln)})` : "Geselecteerd: " + esc(c.presets[ln] || "preset " + ln)}</span>${cfg.midi?.enabled ? `<button class="lockbtn${lockSet(c.id) ? " on" : ""}${midiMapped(c.id) ? "" : " na"}" title="${!midiMapped(c.id) ? "Slot niet mogelijk: deze camera hangt aan geen ingang van de videomixer (koppelen bij Menu → Instellingen → Videomixer)" : lockSet(c.id) ? "Slot aan: zolang deze camera in beeld is (videomixer) kun je geen preset of home kiezen; bewegen met de controller kan wel. Klik = slot uit" : "Slot uit. Klik = presets blokkeren zolang deze camera in beeld is (videomixer); bewegen met de controller blijft mogelijk"}" aria-label="Slot bij in beeld">${ic(lockSet(c.id) ? "lock" : "unlock")}</button>` : ""}${trackBtnHtml(c.id)}</div>`;
@@ -2950,10 +2955,12 @@ function faceBtn(camId) { return $(`#presetArea .facebtn[data-cam="${CSS.escape(
 function faceRender() {
   const el = $("#faceFloat"); if (!el || !faceCam) return;
   const L = faceLooks[faceCam] || {}, r = L.r, t = track[faceCam] || {};
+  // Kader… ook hier: op volledig scherm is de camerabediening vaak dicht
+  const kader = `<button class="fkader" data-act="frame" aria-label="Kader instellen voor ${esc(camById(faceCam)?.name || "")}">${ic("image")} Kader…</button>`;
   let html;
   if (!r && L.busy) html = `<div class="fmsg">${ic("loader", "spin")} Beeld ophalen en gezichten zoeken…</div>`;
-  else if (!r) html = `<div class="fmsg">${ic("alert")} ${esc(L.err || "Nog geen beeld")}</div>`;
-  else if (!r.people.length) html = `<div class="fmsg">${ic("face")} Niemand gevonden in het beeld van ${esc(camById(faceCam)?.name || "")}. <button class="icon" data-act="again">${ic("refresh")} Opnieuw</button></div>`;
+  else if (!r) html = `<div class="fmsg">${ic("alert")} ${esc(L.err || "Nog geen beeld")}${kader}</div>`;
+  else if (!r.people.length) html = `<div class="fmsg">${ic("face")} Niemand gevonden in het beeld van ${esc(camById(faceCam)?.name || "")}. <button class="icon" data-act="again">${ic("refresh")} Opnieuw</button>${kader}</div>`;
   else {
     const fp = facePicked[faceCam];
     const faces = r.people.map(p => {
@@ -2964,7 +2971,7 @@ function faceRender() {
     }).join("");
     html = `<div class="ffaces">${faces}</div><div class="fframe" style="background-image:url('${r.img}')"></div>
       <div class="ffoot">${r.faces === false ? "Gezichtsherkenning niet beschikbaar: volgt op kleding" : "Klik op een gezicht om te volgen"}${t.on ? " · <b>klik op de knop = stop</b>" : ""}
-        <button data-act="again" aria-label="Nieuw beeld">${ic(L.busy ? "loader" : "refresh", L.busy ? "spin" : "")}</button></div>`;
+        ${kader}<button data-act="again" aria-label="Nieuw beeld">${ic(L.busy ? "loader" : "refresh", L.busy ? "spin" : "")}</button></div>`;
   }
   el.innerHTML = html;
   faceFrame(); facePlace();
@@ -2992,6 +2999,7 @@ function facePlace() {   // boven de knop; past dat niet (onder de kop), dan ero
 async function faceClick(e) {
   const a = e.target.closest?.("[data-act=again]");
   if (a) return faceLoad(faceCam, true);
+  if (e.target.closest?.("[data-act=frame]")) { const c = faceCam; faceClose(); return trkOpen(c); }
   const b = e.target.closest?.(".fc"); if (!b || !faceCam) return;
   const camId = faceCam, L = faceLooks[camId], r = L?.r, i = +b.dataset.i, p = r?.people[i];
   if (!p) return;
@@ -5642,7 +5650,7 @@ const TOUR_STEPS = [
   { target: ["#ctrlCard details > summary", "#ctrlCard"], title: ic("sliders") + " Snelheden", text: () => `<p>Onder <b>Snelheden</b> stel je per scherm in hoe snel de pijlen en toetsen draaien, zoomen en scherpstellen.</p>
       <ul><li><b>Snelheid volgt de zoom</b>: met de pijlen en pijltjestoetsen draait de camera vanzelf langzamer als hij ingezoomd is (helemaal ingezoomd ongeveer een kwart); het percentage staat eronder.</li>
       <li><b>Acceleratie</b>: de camera trekt geleidelijk op in plaats van meteen op snelheid; met het vinkje remt hij bij loslaten ook geleidelijk af. <kbd>${esc(keyLabel(keyOf("stop")))}</kbd> stopt altijd direct.</li></ul>` },
-  { target: ["#presetArea .facebtn"], title: ic("face") + " Wie volgen?", text: () => `<p>Ga met de muis over <b>Wie volgen?</b> in de kolomkop: erboven verschijnen de gezichten uit één beeld van die camera (geen live beeld), met rechts waar die persoon staat. <b>Klik op een gezicht</b> en de camera volgt die persoon; de presets eronder blijven vrij.</p>
+  { target: ["#presetArea .facebtn"], title: ic("face") + " Wie volgen?", text: () => `<p>Ga met de muis over <b>Wie volgen?</b> in de kolomkop: erboven verschijnen de gezichten uit één beeld van die camera (geen live beeld), met rechts waar die persoon staat. <b>Klik op een gezicht</b> en de camera volgt die persoon; de presets eronder blijven vrij. Met <b>Kader…</b> onderin stel je het volgkader in, ook op volledig scherm.</p>
       <ul><li>Tijdens het volgen herkent de app hem aan zijn <b>gezicht</b> (groen: <i>gezicht herkend</i>) en aan zijn kleding (geel: <i>op kleding</i>, als het gezicht even niet te zien is).</li>
       <li>Klik op de knop zelf om te stoppen. Op een tablet: tik op de knop en dan op een gezicht.</li>
       <li>Het gezicht wordt alleen gebruikt zolang je volgt en <b>nergens opgeslagen</b>.</li></ul>` },
