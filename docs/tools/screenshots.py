@@ -124,13 +124,15 @@ with sync_playwright() as p:
     pg.evaluate("osdOpen = {[osdCamId]: true}; osdRender(); renderTabs(); renderPresets()")
     pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/osd-menu.png")
     pg.evaluate("osdOpen = {}; osdRender(); renderTabs(); renderPresets()"); pg.click("#osdDone")
-    pg.set_viewport_size({"width": 1440, "height": 1800})   # venster is hoog: helemaal in beeld
+    pg.set_viewport_size({"width": 1440, "height": 1000})   # venster: foto links, stappen rechts
     pg.evaluate(VOLG % volg_jpeg()); pg.wait_for_timeout(500)   # 🎯 Volgen instellen (beeld en personen nagebootst)
     pg.locator("#dlgTrack").screenshot(path=f"{OUT}/volgen-instellen.png")
     # 🧑 curve van het terughalen met extra ankerpunten (alleen lokaal getekend, niet opgeslagen)
     pg.evaluate("tcLocal = {mode:'eigen', pts:[[0.125,0.125],[0.25,0.25],[0.375,0.375],[0.5,0.5],[0.75,0.75],[0.8,1]]}; tcDirty = Date.now() + 1e9; tcRender()")
-    pg.wait_for_timeout(200); pg.locator("#trkTune").screenshot(path=f"{OUT}/volgen-curve.png")
-    pg.evaluate("tcLocal = null; tcDirty = 0; track = {}; $('#dlgTrack').close(); renderSide()")
+    pg.evaluate("$('#trkAdv').open = true"); pg.wait_for_timeout(200)   # 🧑 Geavanceerd staat standaard dicht
+    pg.locator("#trkTune").screenshot(path=f"{OUT}/volgen-curve.png")
+    pg.locator("#trkCopy").screenshot(path=f"{OUT}/volgen-kopieren.png")   # kopiëren naar andere camera's
+    pg.evaluate("tcLocal = null; tcDirty = 0; track = {}; $('#trkAdv').open = false; $('#dlgTrack').close(); renderSide()")
     pg.set_viewport_size({"width": 1440, "height": 900})
     pg.evaluate(wie_volgen_js(volg_jpeg())); pg.wait_for_timeout(500)
     pg.screenshot(path=f"{OUT}/wie-volgen.png", clip={"x": 0, "y": 0, "width": 1440, "height": 480}); pg.evaluate("faceClose()")
