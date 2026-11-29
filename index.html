@@ -1893,7 +1893,7 @@ async function loadConfig() {
   cfg.cameras.forEach(c => { c.presets ||= {}; c.thumbs ||= []; });
   if (view === null && cfg.cameras.length > 1) view = ALL;
   if (view !== ALL && !camById(view)) view = cfg.cameras[0]?.id ?? null;
-  if (!camById(ctrlCam)) ctrlCam = view !== ALL ? view : cfg.cameras[0]?.id ?? null;
+  if (!camById(ctrlCam)) ctrlCam = view !== ALL ? view : padFixed() || cfg.cameras[0]?.id || null;   // bij de start: de controllercamera
   render(); renderBackup(); renderPadProfiles(); renderPadCam(); renderPadMap(); renderLoad(); renderCap(); renderKeyHints(); trkRender();
   if ($("#dlgCal").open) calRender();
 }
@@ -3431,6 +3431,13 @@ function setPadCam(id, say) {
   if (id && !camById(id)) id = "";
   if (id !== padFixed()) padStopAll();
   pad.cam = id; store.set("padCam", id);
+  // 🧑 29 nov 2026 (bug): de camerabediening in de zijbalk gaat mee met de camera die aan de controller gekoppeld wordt
+  if (id && ctrlCam !== id) {
+    if (pressed.size || hand.dir) { pressed.clear(); handHalt(true); }   // geen toetsbeweging laten doorlopen op de vorige camera
+    ctrlCam = id; if (view !== ALL) view = id;
+    render();
+    if (!viewOnly()) post("/api/select", { cam: id, origin: "pad" });
+  }
   renderPadCam(); renderPresets(); renderTabs();
   if (say) toast(id ? `Controller bestuurt vast: ${camById(id).name}` : "Controller volgt de geselecteerde camera", true);
 }
