@@ -349,6 +349,10 @@ def describe_request(path, body, code, resp):
     elif path == "/api/track/tune":
         msg = ("Volgen: afstelling standaard" if body.get("reset") else "Volgen: afstelling gewijzigd") if ok \
             else "Volgen: afstelling"
+    elif path == "/api/track/copy":
+        wat = " en ".join(w for w, on in (("kader", body.get("frame", True)), ("hoe volgen", body.get("tune", True))) if on)
+        naar = ", ".join((resp or {}).get("names") or []) if ok else ""
+        msg = f"Volgen: {wat or 'instellingen'} gekopieerd" + (f" naar {naar}" if naar else "")
     elif path == "/api/track/limit":
         msg = {"left": "Volgen: grens links ingesteld", "right": "Volgen: grens rechts ingesteld"}.get(
             body.get("side"), "Volgen: grenzen gewist")
@@ -1582,6 +1586,49 @@ def set_track_tune(cam_id, tune, reset=False):
     return val
 
 
+def copy_track(cam_id, to, frame=True, tune=True):
+    """🧑 Kader en/of afstelling van één camera naar andere camera's kopiëren (Volgen instellen → Geavanceerd).
+    Grenzen (ruwe panwaarden, horen bij de plek van de camera) en de gekozen persoon gaan bewust niet mee."""
+    if not (frame or tune):
+        raise ValueError("Kies wat je wilt kopiëren (kader en/of hoe volgen).")
+    to = [t for t in dict.fromkeys(to if isinstance(to, list) else []) if isinstance(t, str) and t != cam_id]
+    if not to:
+        raise ValueError("Kies minstens één andere camera.")
+    with LOCK:
+        cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+        cams = {c.get("id"): c for c in cfg.get("cameras", [])}
+        src = cams.get(cam_id)
+        if src is None:
+            raise KeyError(f"Camera {cam_id} niet gevonden")
+        missing = [t for t in to if t not in cams]
+        if missing:
+            raise KeyError(f"Camera {missing[0]} niet gevonden")
+        for t in to:
+            c = cams[t]
+            if frame:
+                if "track_frame" in src:
+                    c["track_frame"] = _tracker.norm_frame(src["track_frame"])
+                else:
+                    c.pop("track_frame", None)
+            if tune:
+                if src.get("track_tune"):
+                    c["track_tune"] = json.loads(json.dumps(src["track_tune"]))
+                else:
+                    c.pop("track_tune", None)
+        vals = {t: (_tracker.norm_frame(cams[t].get("track_frame")), _tracker.norm_tune(cams[t].get("track_tune")))
+                for t in to}
+        _write(cfg)
+    for t, (fr, tu) in vals.items():
+        tr = TRACKERS.get(t)
+        if tr:
+            if frame:
+                tr.set_frame(fr)
+            if tune:
+                tr.set_tune(tu)
+    broadcast({"type": "config"})
+    return {"ok": True, "to": to, "names": [cams[t].get("name") or t for t in to]}
+
+
 def stop_tracking(cam_id, halt=True, quiet=False):
     timer = FOLLOW_TIMERS.pop(cam_id, None)
     if timer:
@@ -2735,9 +2782,13 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"ok": False, "error": str(e)})
 
-        if u.path in ("/api/track/look", "/api/track/pick", "/api/track/frame", "/api/track/limit", "/api/track/tune"):
+        if u.path in ("/api/track/look", "/api/track/pick", "/api/track/frame", "/api/track/limit", "/api/track/tune",
+                      "/api/track/copy"):
             try:
                 cam = find_camera(body.get("cam"))
+                if u.path == "/api/track/copy":
+                    return self._send(200, copy_track(cam["id"], body.get("to"), bool(body.get("frame", True)),
+                                                      bool(body.get("tune", True))))
                 if u.path == "/api/track/look":
                     return self._send(200, track_look(cam))
                 if u.path == "/api/track/pick":

@@ -390,7 +390,7 @@
   #btnLock[hidden] { display: none; }
   #btnLock.locked { border-color: var(--accent); color: var(--accent); }
   body.viewonly #btnStore, body.viewonly #btnLoad, body.viewonly .tile .edit, body.viewonly #ctrlCard, body.viewonly #padCard,
-  body.viewonly .colhead .trk, body.viewonly #btnOrderReset, body.viewonly .tilectl, body.viewonly #btnOsd, body.viewonly #btnTrackSet { display: none !important; }
+  body.viewonly .colhead .trk, body.viewonly #btnOrderReset, body.viewonly .tilectl, body.viewonly #btnOsd { display: none !important; }
   body.viewonly .tile { cursor: default; }
   /* alleen kijken: de zijbalk is leeg (bediening en Xbox verborgen), dus presets over de volle breedte */
   body.viewonly main { grid-template-columns: minmax(0, 1fr); }
@@ -562,12 +562,72 @@
   .osdside { display: flex; flex-direction: column; gap: 8px; min-width: 150px; }
   .osdpad button.hit { outline: 3px solid var(--accent); }
   /* Volgen instellen: kader + persoon aanklikken (één beeld, geen live preview) */
-  #dlgTrack { width: min(860px, 96vw); }
+  #dlgTrack { width: min(1180px, 97vw); max-height: 94vh; overflow: auto; padding: 0; }
+  /* 🧑 Volgen instellen: kop met camera + groot aan/uit, links de foto (+ grenzen), rechts stappen 1-3 + Geavanceerd */
+  .trktop { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 3; background: var(--panel); }
+  .trktop h3 { margin: 0 !important; }
+  .trkcams { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); flex-wrap: wrap; }
+  .trkcams button { border: 0; background: none; padding: 5px 14px; border-radius: 7px; font: inherit; font-weight: 500; color: var(--muted); cursor: pointer; }
+  .trkcams button.on { background: var(--panel); color: var(--text); box-shadow: var(--cardshadow); }
+  .trkcams button:focus-visible { outline: 2px solid var(--ring); }
+  .trkgo { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; padding: 9px 16px; font: inherit; font-weight: 600;
+    background: var(--ok); color: var(--onaccent); cursor: pointer; }
+  .trkgo.on { background: var(--panel); color: var(--live); box-shadow: inset 0 0 0 1.5px var(--live); }
+  .trkbody { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+  .trkleft { padding: 16px 20px; min-width: 0; position: sticky; top: 71px; align-self: start; }
+  .trkright { padding: 14px 16px; background: var(--panel2); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .trkhint { position: absolute; right: 10px; bottom: 10px; background: var(--hdr); color: var(--tiptxt); opacity: .92; font-size: 12px; padding: 5px 10px; border-radius: 8px; pointer-events: none; }
+  .trkstep { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+  .tsh { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .tsh small { margin-left: auto; font-weight: 500; color: var(--muted); font-size: 12px; text-align: right; }
+  .tn { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--accent); color: var(--onaccent); display: grid; place-items: center; font-size: 12px; }
+  .tn.done { background: var(--ok); color: var(--onaccent); }
+  .tn .ic { width: 14px; height: 14px; }
+  .tsd { margin: 6px 0 0 34px; font-size: 13px; color: var(--muted); }
+  .tsd .org { color: var(--trkline); }
+  .tchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 34px; }
+  .tchips button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+  .tchips button.on { background: var(--okbg); border-color: var(--okline); color: var(--oktxt); font-weight: 600; }
+  .tchips .ic { width: 13px; height: 13px; }
+  .tchips .none { font-size: 12.5px; color: var(--muted); }
+  .tmodes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 0 34px; }
+  .tmode { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 8px 4px 7px; font: inherit; color: var(--text); cursor: pointer; text-align: center; }
+  .tmode b { display: block; font-size: 13px; }
+  .tmode em { display: block; font-style: normal; color: var(--muted); font-size: 11px; }
+  .tmini { width: 64px; height: 26px; display: block; margin: 0 auto 3px; }
+  .tmini path { fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; }
+  .tmode.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--ring); color: var(--accent); }
+  .tmode.on .tmini path { stroke: var(--accent); }
+  .trkadv { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; }
+  .trkadv[open] { padding-bottom: 12px; }
+  .trkadv > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 11px 0; }
+  .trkadv > summary::-webkit-details-marker { display: none; }
+  .trkadv > summary small { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .trkadv > summary::after { content: "▸"; margin-left: auto; color: var(--muted); }
+  .trkadv[open] > summary::after { content: "▾"; }
+  .trkadv .tchead { margin-top: 2px; }
+  .trkadv .tcguide { grid-template-columns: 1fr; }
+  .trkadv .tunegrid { grid-template-columns: 1fr 4.5em; }
+  .trkadv .tunegrid label { grid-column: 1 / -1; margin-bottom: -6px; }
+  .trkcopy { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .trkcopy h4 { margin: 0 0 2px; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .trkcopy .chk { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 4px 0; }
+  .tcopycams { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
+  .trkcopy .primary { width: 100%; margin-top: 8px; }
+  #dlgTrack > .actions { padding: 12px 20px; border-top: 1px solid var(--line); margin: 0; align-items: center; }
+  @media (max-width: 900px) {
+    .trkbody { grid-template-columns: 1fr; }
+    .trkright { border-left: 0; border-top: 1px solid var(--line); }
+    .trkleft { position: static; }
+  }
+  @media (max-width: 520px) { .trkhint { display: none; } .trktop { padding: 12px; position: static; } .trkleft { padding: 12px; } .tmodes, .tchips, .tsd { margin-left: 0; } }
   .trkrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
   .trkrow select { width: auto !important; min-width: 160px; }
-  .trkst { font-size: 13px; font-weight: 600; color: var(--muted); }
-  .trkst.on { color: var(--oktxt); }
-  .trkst.err { color: var(--live); }
+  .trkst { font-size: 13px; font-weight: 600; color: var(--muted); padding: 5px 12px; border-radius: 999px; background: var(--panel2);
+    max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trkst.on { color: var(--oktxt); background: var(--okbg); }
+  .trkst.err { color: var(--errtxt); background: var(--errbg); }
   #trkStage { position: relative; margin-top: 12px; border-radius: 10px; overflow: hidden; background: var(--img);
     aspect-ratio: 16 / 9; border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
   #trkImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
@@ -636,7 +696,6 @@
   .tunegrid input { width: 100%; }
   .tunegrid span { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; }
   @media (max-width: 560px) { .tunegrid { grid-template-columns: 1fr 4.5em; } .tunegrid label { grid-column: 1 / -1; margin-bottom: -6px; } }
-  #btnTrackSet { height: 44px; font-size: 14px; flex: 0 0 auto; padding: 0 12px; white-space: nowrap; }
   .bsec { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
   .bsec h4 { margin: 0 0 4px; font-size: 14px; }
   .bsec .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
@@ -984,6 +1043,8 @@
   dialog h3, #tourTitle { display: flex; align-items: center; gap: 10px; }
   dialog h3 > .ic:first-child, #tourTitle > .ic:first-child { width: 30px; height: 30px; padding: 6px; border-radius: 8px; }
   .card h2 > .ic:first-child, .card h2 > .lblpre > .ic:first-child { width: 22px; height: 22px; padding: 4px; border-radius: 6px; margin-right: 4px; }
+  /* standaardkleur op het icoon zelf: anders erft het --tile van <html> (= tegelgrootte in px) en blijft de tegel leeg */
+  svg.ic { --tile: #64748b; }
   .ic:is([data-i="keyboard"], [data-i="gamepad"], [data-i="sticks"], [data-i="settings"], [data-i="plus"], [data-i="external"], [data-i="x"]) { --tile: #64748b; }
   .ic:is([data-i="maximize"], [data-i="tablet"], [data-i="osd"], [data-i="locate"], [data-i="panel-top"]) { --tile: #2563eb; }
   .ic:is([data-i="save"], [data-i="download"], [data-i="upload"]) { --tile: #0891b2; }
@@ -1082,6 +1143,7 @@
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-track" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="9.5" r="2.5"/><path d="M7.5 17.5a4.5 4.5 0 0 1 9 0"/></symbol>
   <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4A2 2 0 0 1 9.8 16h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.4A4 4 0 0 0 17.3 5z"/></symbol>
@@ -1243,8 +1305,7 @@
         <button class="btn sm" id="afOff" data-tipk="af_off">AF hand</button>
         <button class="btn sm" id="afPush" data-tipk="af_push">One-push</button>
       </div>
-      <div class="trkline"><button class="btn trackbtn" id="btnTrack" data-tipk="track"><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Persoon volgen</button>
-        <button class="btn" id="btnTrackSet" data-tipk="trackset"><svg class="ic" data-i="image" aria-hidden="true"><use href="#i-image"/></svg> Kader…</button></div>
+      <div class="trkline"><button class="btn trackbtn" id="btnTrack" data-tipk="track"><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Persoon volgen</button></div>
       <div class="small" id="trackInfo" style="margin-top:4px"></div>
       <details ontoggle="fitDocked()">
         <summary>Snelheden</summary>
@@ -1727,12 +1788,15 @@
   <div class="actions"><span></span><button class="icon" id="osdDone">Sluiten</button></div>
 </dialog>
 <dialog id="dlgTrack">
-  <h3><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Volgen instellen</h3>
-  <p class="small">Sleep de <b>oranje lijnen</b> om het kader te zetten: staat de persoon stil binnen het kader, dan staat de camera ook stil.
-    Loopt hij, of komt hij eruit, dan loopt de camera mee en houdt hem op de <b>witte stippellijn</b>. <b>Klik op een persoon</b> om precies die te volgen;
-    de camera blijft dan bij die persoon (op kleding herkend), ook als iemand anders voorbij loopt. Alleen pan: tilt en zoom blijven staan.</p>
-  <div class="trkrow">Camera <select id="trkCam" aria-label="Camera"></select>
-    <span class="trkst" id="trkState">Volgen uit</span></div>
+  <div class="trktop">
+    <h3><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Volgen instellen</h3>
+    <div class="trkcams" id="trkCams" role="group" aria-label="Camera"></div>
+    <span style="flex:1"></span>
+    <span class="trkst" id="trkState">Volgen uit</span>
+    <button class="trkgo" id="trkToggle" type="button"><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Volgen aan</button>
+  </div>
+  <div class="trkbody">
+    <div class="trkleft">
   <div id="trkStage">
     <img id="trkImg" alt="Beeld van de camera met de gevonden personen" hidden>
     <div id="trkEmpty">Klik op <b>Nieuw beeld</b> om personen te zoeken.</div>
@@ -1741,19 +1805,16 @@
     <div class="trkedge" id="trkEdgeL" data-k="l" role="slider" aria-label="Linkergrens van het kader" tabindex="0"><span>kader</span></div>
     <div class="trkedge" id="trkEdgeR" data-k="r" role="slider" aria-label="Rechtergrens van het kader" tabindex="0"><span>kader</span></div>
     <div class="trkaim" id="trkAim" data-k="x" role="slider" aria-label="Doelpositie" tabindex="0"><span>doel</span></div>
+    <div class="trkhint" id="trkHint">Klik op een persoon · sleep de oranje lijnen · sleep de witte lijn</div>
   </div>
-  <div class="trkrow">
-    <button class="primary" id="trkLook" title="Eén beeld van de camera ophalen en personen zoeken (geen live beeld)"><svg class="ic" data-i="camera" aria-hidden="true"><use href="#i-camera"/></svg> Nieuw beeld</button>
-    <button class="icon" id="trkAuto" title="Niet één persoon vasthouden: de grootste persoon in beeld volgen">Automatisch (grootste persoon)</button>
-    <button class="icon" id="trkToggle"><svg class="ic" data-i="track" aria-hidden="true"><use href="#i-track"/></svg> Volgen aan</button>
-    <span style="flex:1"></span>
-    <button class="icon" id="trkReset" title="Kader terug naar de standaard (midden 40%)"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Kader standaard</button>
-  </div>
-  <div class="trkhelp" id="trkHelp"></div>
+      <div class="trkrow">
+        <button class="icon" id="trkLook" title="Eén beeld van de camera ophalen en personen zoeken (geen live beeld)"><svg class="ic" data-i="camera" aria-hidden="true"><use href="#i-camera"/></svg> Nieuw beeld</button>
+        <span class="trkhelp" id="trkHelp" style="margin:0"></span><span style="flex:1"></span>
+        <button class="icon" id="trkReset" title="Kader terug naar de standaard (midden 40%)"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Kader standaard</button>
+      </div>
   <div class="trklim" id="trkLim">
-    <h4><svg class="ic" data-i="width" aria-hidden="true"><use href="#i-width"/></svg> Grenzen links en rechts</h4>
-    <div class="trkhelp" style="margin-top:4px">Hoe ver de camera mag draaien tijdens het volgen. Draai met de pijlen (vasthouden) naar het verste punt en klik
-      <i>Grens … = hier</i>. Bij een grens stopt de camera en mag de persoon uit beeld lopen. Handbediening en presets blijven vrij.</div>
+    <h4><svg class="ic" data-i="width" aria-hidden="true"><use href="#i-width"/></svg> Hoe ver mag de camera draaien?</h4>
+    <div class="trkhelp" style="margin-top:4px">Draai met de pijlen naar het verste punt en klik <i>Grens … = hier</i>. Presets en handbediening blijven vrij.</div>
     <div class="limbar" id="trkLimBar" hidden></div>
     <div class="trkrow">
       <button class="icon" id="trkPanL" title="Vasthouden: camera naar links (zet volgen uit)" aria-label="Camera naar links"><svg class="ic" data-i="chevron-left" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
@@ -1765,37 +1826,58 @@
     </div>
     <div class="trkhelp" id="trkLimHelp"></div>
   </div>
-  <div class="trklim" id="trkTune">
-    <h4><svg class="ic" data-i="sliders" aria-hidden="true"><use href="#i-sliders"/></svg> Afstelling</h4>
-    <div class="trkhelp" style="margin-top:4px">De camera loopt mee met de persoon en houdt hem op de witte stippellijn; staat hij stil binnen het kader, dan staat de camera ook stil.
-      Hoe hard de camera hem terughaalt, zie je in de grafiek: <b>sleep de punten</b> om dat per afstand te bepalen. Geldt voor deze camera, ook tijdens het volgen.</div>
+    </div>
+    <div class="trkright">
+      <div class="trkstep" id="trkStep1"><div class="tsh"><span class="tn" id="trkN1">1</span>Wie volgen?<small id="trkWho"></small></div>
+        <div class="tchips" id="trkPeople"></div></div>
+      <div class="trkstep" id="trkStep2"><div class="tsh"><span class="tn">2</span>Waar in beeld?<small id="trkWidth"></small></div>
+        <div class="tsd">Binnen de <b class="org">oranje lijnen</b> mag hij bewegen zonder dat de camera draait. De <b>witte lijn</b> is waar hij komt te staan.</div></div>
+      <div class="trkstep" id="trkStep3"><div class="tsh"><span class="tn">3</span>Hoe volgen?<small id="trkModeNote"></small></div>
+        <div class="tmodes" role="group" aria-label="Hoe volgen">
+          <button class="tmode" type="button" data-tc="rustig" data-tipk="tcRustig"><svg class="tmini" viewBox="0 0 64 28" aria-hidden="true"><path d="M4 24 Q34 24 60 6"/></svg><b>Rustig</b><em>weinig bewegen</em></button>
+          <button class="tmode" type="button" data-tc="standaard" data-tipk="tcStd"><svg class="tmini" viewBox="0 0 64 28" aria-hidden="true"><path d="M4 24 L60 6"/></svg><b>Normaal</b><em>aanbevolen</em></button>
+          <button class="tmode" type="button" data-tc="krachtig" data-tipk="tcKrachtig"><svg class="tmini" viewBox="0 0 64 28" aria-hidden="true"><path d="M4 24 Q8 6 60 4"/></svg><b>Strak</b><em>altijd in beeld</em></button>
+        </div></div>
+      <details class="trkadv" id="trkAdv">
+        <summary><svg class="ic" data-i="sliders" aria-hidden="true"><use href="#i-sliders"/></svg> Geavanceerd <small>curve, snelheden, meetlog, kopiëren</small></summary>
+        <div id="trkTune">
     <div class="trkmeas" id="trkMeas" hidden></div>
     <div class="tcwrap" id="tcWrap">
-      <div class="tchead"><b>Terughalen naar de stippellijn</b>
-        <div class="calmodes" role="group" aria-label="Curve van het terughalen">
-          <button class="calmode" type="button" data-tc="standaard" data-tipk="tcStd">Standaard</button><button class="calmode" type="button" data-tc="rustig" data-tipk="tcRustig">Rustig</button>
-          <button class="calmode" type="button" data-tc="krachtig" data-tipk="tcKrachtig">Krachtig</button><button class="calmode" type="button" data-tc="eigen" data-tipk="tcEigen">Eigen</button>
-        </div><span style="flex:1"></span>
+      <div class="tchead"><b>Terughalen naar de witte lijn</b>
+        <button class="calmode" type="button" data-tc="eigen" data-tipk="tcEigen">Eigen</button><span style="flex:1"></span>
         <button class="icon" type="button" id="tcAdd" data-tipk="tcAdd">＋ Ankerpunt</button><span class="small muted" id="tcCount"></span></div>
       <svg id="tcGraph" viewBox="0 0 460 190" role="img" aria-label="Afstand van de persoon tot de stippellijn naar draaisnelheid van de camera"></svg>
       <div class="trkhelp" id="tcTxt" style="margin-top:6px"></div>
       <div class="tcguide" id="tcGuide">
-        <div data-g="swing"><b>Slingert of schiet voorbij?</b>Kies <i>Rustig</i>, of sleep de middelste punten omlaag. Helpt dat niet: <i>Volgsnelheid</i> lager.</div>
-        <div data-g="late"><b>Komt te laat terug / loopt uit beeld?</b>Kies <i>Krachtig</i>, of sleep het rechter punt omhoog. Loopt hij steeds achter: <i>Volgsnelheid</i> hoger.</div>
-        <div data-g="jitter"><b>Schokjes terwijl hij stilstaat?</b>Zet de oranje kaderlijnen verder uit elkaar (geel vlak breder), of <i>Meelopen vanaf</i> hoger.</div>
+        <div data-g="swing"><b>Slingert hij heen en weer?</b>Kies <i>Rustig</i>.</div>
+        <div data-g="late"><b>Loopt de persoon uit beeld?</b>Kies <i>Strak</i>.</div>
+        <div data-g="jitter"><b>Schokt hij als de persoon stilstaat?</b>Zet de oranje lijnen verder uit elkaar.</div>
       </div>
     </div>
     <div class="tunegrid">
-      <label for="tuSpeed" title="Hoe stevig de camera naar de persoon toe draait. Lager = rustiger beeld, hoger = strakker gevolgd. Standaard 100%.">Volgsnelheid</label><input type="range" id="tuSpeed" data-k="speed" min="0.5" max="2" step="0.1" title="Hoe stevig de camera naar de persoon toe draait. Lager = rustiger beeld, hoger = strakker gevolgd. Standaard 100%."><span id="tuSpeedV"></span>
-      <label for="tuLead" title="Hoeveel het camerabeeld achterloopt, als beginwaarde; de app meet het daarna zelf tijdens het volgen. Standaard 0,45 s.">Vertraging beeld (begin)</label><input type="range" id="tuLead" data-k="lead" min="0.1" max="1.5" step="0.05" title="Hoeveel het camerabeeld achterloopt, als beginwaarde; de app meet het daarna zelf tijdens het volgen. Standaard 0,45 s."><span id="tuLeadV"></span>
-      <label for="tuWalk" title="Beweegt de persoon sneller dan dit (deel van de beeldbreedte per seconde), dan telt het als lopen en loopt de camera mee. Lager = eerder meelopen, hoger = rustiger bij wiegen. Standaard 12%.">Meelopen vanaf</label><input type="range" id="tuWalk" data-k="walk" min="0.05" max="0.4" step="0.01" title="Beweegt de persoon sneller dan dit (deel van de beeldbreedte per seconde), dan telt het als lopen en loopt de camera mee. Lager = eerder meelopen, hoger = rustiger bij wiegen. Standaard 12%."><span id="tuWalkV"></span>
-      <label for="tuFps" title="Hoe vaak per seconde de app naar de persoon kijkt. Meer = iets nauwkeuriger, maar kost meer rekenkracht van de computer. Standaard 8.">Detecties per seconde</label><input type="range" id="tuFps" data-k="fps" min="1" max="25" step="1" title="Hoe vaak per seconde de app naar de persoon kijkt. Meer = iets nauwkeuriger, maar kost meer rekenkracht van de computer. Standaard 8."><span id="tuFpsV"></span>
+      <label for="tuSpeed" title="Lager = rustiger beeld, hoger = strakker volgen. Standaard 100%.">Volgsnelheid</label><input type="range" id="tuSpeed" data-k="speed" min="0.5" max="2" step="0.1" title="Lager = rustiger beeld, hoger = strakker volgen. Standaard 100%."><span id="tuSpeedV"></span>
+      <label for="tuLead" title="Hoeveel het beeld achterloopt. De app meet dit zelf; meestal niet aanpassen.">Vertraging beeld (begin)</label><input type="range" id="tuLead" data-k="lead" min="0.1" max="1.5" step="0.05" title="Hoeveel het beeld achterloopt. De app meet dit zelf; meestal niet aanpassen."><span id="tuLeadV"></span>
+      <label for="tuWalk" title="Vanaf welke snelheid de persoon 'loopt'. Hoger = rustiger als hij wiegt.">Meelopen vanaf</label><input type="range" id="tuWalk" data-k="walk" min="0.05" max="0.4" step="0.01" title="Vanaf welke snelheid de persoon 'loopt'. Hoger = rustiger als hij wiegt."><span id="tuWalkV"></span>
+      <label for="tuFps" title="Hoe vaak per seconde de app kijkt. Hoger kost meer rekenkracht.">Detecties per seconde</label><input type="range" id="tuFps" data-k="fps" min="1" max="25" step="1" title="Hoe vaak per seconde de app kijkt. Hoger kost meer rekenkracht."><span id="tuFpsV"></span>
     </div>
     <div class="trkrow"><span class="trkhelp" id="trkTuneHelp" style="margin:0"></span><span style="flex:1"></span>
       <button class="icon" id="trkLogDl" type="button" title="Meetlog van het volgen (CSV, opent in Excel): wat de app zag en deed, om af te stellen"><svg class="ic" data-i="download" aria-hidden="true"><use href="#i-download"/></svg> Meetlog</button>
-      <button class="icon" id="trkTuneReset" title="Afstelling terug naar de standaard"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Afstelling standaard</button></div>
+      <button class="icon" id="trkTuneReset" title="Afstelling terug naar de standaard"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Standaard</button></div>
+        </div>
+        <div class="trkcopy" id="trkCopy">
+          <h4><svg class="ic" data-i="copy" aria-hidden="true"><use href="#i-copy"/></svg> Kopiëren naar andere camera's</h4>
+          <div class="trkhelp">Zet de instellingen van <b id="trkCopyFrom"></b> ook op:</div>
+          <div class="tcopycams" id="trkCopyTo"></div>
+          <div class="trkhelp">Wat kopiëren:</div>
+          <label class="chk"><input type="checkbox" id="trkCopyFrame" checked> Kader (oranje en witte lijnen)</label>
+          <label class="chk"><input type="checkbox" id="trkCopyTune" checked> Hoe volgen + geavanceerd</label>
+          <div class="trkhelp">Grenzen en de gekozen persoon gaan niet mee: die horen bij elke camera zelf.</div>
+          <button class="primary" id="trkCopyGo" type="button">Kopiëren</button>
+        </div>
+      </details>
+    </div>
   </div>
-  <div class="actions"><span></span><button class="icon" id="trkDone">Sluiten</button></div>
+  <div class="actions"><span class="small muted">Wijzigingen worden direct bewaard voor deze camera.</span><button class="primary" id="trkDone">Klaar</button></div>
 </dialog>
 <dialog id="dlgLog">
   <h3><svg class="ic" data-i="list" aria-hidden="true"><use href="#i-list"/></svg> Activiteitenlog</h3>
@@ -2955,7 +3037,7 @@ function faceBtn(camId) { return $(`#presetArea .facebtn[data-cam="${CSS.escape(
 function faceRender() {
   const el = $("#faceFloat"); if (!el || !faceCam) return;
   const L = faceLooks[faceCam] || {}, r = L.r, t = track[faceCam] || {};
-  // Kader… ook hier: op volledig scherm is de camerabediening vaak dicht
+  // 🧑 enige ingang naar Volgen instellen (de knop Kader… in de camerabediening is op verzoek weg)
   const kader = `<button class="fkader" data-act="frame" aria-label="Kader instellen voor ${esc(camById(faceCam)?.name || "")}">${ic("image")} Kader…</button>`;
   let html;
   if (!r && L.busy) html = `<div class="fmsg">${ic("loader", "spin")} Beeld ophalen en gezichten zoeken…</div>`;
@@ -3048,11 +3130,11 @@ let trkCamId = null, trkLookData = null, trkDrag = null, trkDirty = false;   // 
 const trkFrame = (c) => ({ ...TRK_DEFAULT, ...((c || camById(trkCamId))?.track_frame || {}) });
 let trkF = { ...TRK_DEFAULT };
 function trkRender() {
-  const sel = $("#trkCam");
-  if (!sel || !$("#dlgTrack").open) return;
-  const opts = (cfg.cameras || []).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
-  if (sel.innerHTML !== opts) sel.innerHTML = opts;
-  sel.value = trkCamId || "";
+  if (!$("#dlgTrack").open) return;
+  // 🧑 camera kiezen met knoppen bovenaan (alles in het venster geldt per camera)
+  const cams = cfg.cameras || [];
+  const cb = cams.map(c => `<button type="button" data-cam="${esc(c.id)}" class="${c.id === trkCamId ? "on" : ""}" aria-pressed="${c.id === trkCamId}">${esc(c.name)}</button>`).join("");
+  if ($("#trkCams").innerHTML !== cb) $("#trkCams").innerHTML = cb;
   const t = track[trkCamId] || {};
   const bad = trackBad(t);
   $("#trkState").textContent = !t.on ? "Volgen uit" : bad ? `⚠ ${t.status || "fout"}` : `● ${t.status || "aan"}`;
@@ -3060,8 +3142,8 @@ function trkRender() {
   $("#trkState").classList.toggle("on", !!t.on && !bad && /volgt/.test(t.status || ""));
   $("#trkState").classList.toggle("err", bad);
   trkMeasRender(t);
-  $("#trkToggle").innerHTML = t.on ? ic("stop") + " Volgen uit" : ic("track") + " Volgen aan";
-  $("#trkAuto").disabled = !t.on || !t.picked;
+  $("#trkToggle").innerHTML = t.on ? ic("stop") + " Stop volgen" : ic("track") + " Volgen aan";
+  $("#trkToggle").classList.toggle("on", !!t.on);
   const pct = v => (v * 100).toFixed(2) + "%";
   if (!trkDrag && !trkDirty) trkF = trkFrame();
   $("#trkShadeL").style.cssText = `left:0;width:${pct(trkF.l)}`;
@@ -3073,11 +3155,21 @@ function trkRender() {
       style="left:${pct(p.cx - p.w / 2)};top:${pct(p.cy - p.h / 2)};width:${pct(p.w)};height:${pct(p.h)}"
       aria-label="Persoon ${p.i + 1} volgen"><span>${p.target ? ic("check") + " volgt" : "Volg " + (p.i + 1)}</span></button>`).join("");
   $("#trkHelp").innerHTML = !d ? (t.on ? "Volgen staat aan. Klik op <b>Nieuw beeld</b> om te zien wie er gevolgd wordt." : "")
-    : (n ? `${n} ${n === 1 ? "persoon" : "personen"} gevonden${d.source === "volgbeeld" ? " (beeld van de tracker)" : ""}. Klik op een kader om die persoon te volgen.`
-         : "Geen personen gevonden. Zet de camera op het podium en probeer opnieuw.")
-    + (t.on && t.picked ? " · Houdt één gekozen persoon vast." : t.on ? " · Volgt automatisch de grootste persoon." : "");
+    : (n ? `${n} ${n === 1 ? "persoon" : "personen"} gevonden${d.source === "volgbeeld" ? " (beeld van de tracker)" : ""}. Klik op iemand om die te volgen.`
+         : "Niemand gevonden. Richt de camera op het podium en probeer opnieuw.");
+  // stap 1: wie volgen (zelfde als klikken in de foto) + automatisch
+  const ppl = d?.people || [], auto = !!t.on && !t.picked, who = ppl.find(p => p.target);
+  $("#trkPeople").innerHTML = ppl.map(p => `<button type="button" data-i="${p.i}" class="${p.target ? "on" : ""}" aria-pressed="${!!p.target}">${p.target ? ic("check") : ""}Persoon ${p.i + 1}</button>`).join("")
+    + `<button type="button" data-auto="1" class="${auto ? "on" : ""}" aria-pressed="${auto}" title="Niet één persoon vasthouden: de grootste persoon in beeld volgen">${auto ? ic("check") : ""}Automatisch</button>`
+    + (!d ? `<span class="none">Klik op <b>Nieuw beeld</b> om personen te zoeken.</span>` : "");
+  $("#trkWho").textContent = !t.on ? "volgen staat uit" : t.picked ? (who ? `Persoon ${who.i + 1}` : "gekozen persoon") : "automatisch";
+  $("#trkN1").classList.toggle("done", !!t.on);
+  $("#trkN1").innerHTML = t.on ? ic("check") : "1";
+  // stap 2: breedte van het kader
+  $("#trkWidth").textContent = Math.round((trkF.r - trkF.l) * 100) + "% breed";
   trkLimRender();
   trkTuneRender();
+  trkCopyRender();
 }
 let trkLim = { limits: {}, pan: null, pan_error: "" };
 function trkLimRender() {
@@ -3098,9 +3190,9 @@ function trkLimRender() {
     bar.innerHTML = h;
   }
   $("#trkLimHelp").innerHTML = trkLim.pan_error ? `<span style="color:var(--warn)">${ic("alert")} ${esc(trkLim.pan_error)}. Grenzen werken alleen als de camera zijn positie via VISCA doorgeeft.</span>`
-    : both ? "Beide grenzen ingesteld: volgen draait niet verder dan het groene stuk (blauw streepje = camera nu)."
+    : both ? "Grenzen staan. De camera blijft binnen het groene stuk (blauw = waar hij nu is)."
     : has("left") || has("right") ? `Stel ook de grens ${has("left") ? "rechts" : "links"} in: pas met beide grenzen werkt het.`
-    : "Geen grenzen: volgen mag overal heen draaien.";
+    : "Geen grenzen: de camera mag overal heen draaien.";
   $("#trkLimClear").disabled = !(has("left") || has("right"));
 }
 async function trkLimSet(side) {
@@ -3189,8 +3281,45 @@ function trkTuneRender() {
   $("#trkTuneReset").disabled = !custom;
   tcRender();
   $("#trkTuneHelp").textContent = custom ? "Eigen afstelling voor deze camera." : "Standaardafstelling.";
+  const mode = tcCurve().mode;
+  $("#trkModeNote").textContent = mode === "eigen" ? "eigen curve (Geavanceerd)" : "";
 }
+/* ---- 🧑 kader en/of afstelling naar andere camera's kopiëren (onder Geavanceerd); grenzen en persoon gaan niet mee */
+let trkCopySel = null;
+function trkCopyRender() {
+  const others = (cfg.cameras || []).filter(c => c.id !== trkCamId);
+  $("#trkCopy").hidden = !others.length;
+  if (!others.length) return;
+  $("#trkCopyFrom").textContent = camById(trkCamId)?.name || "";
+  if (!trkCopySel || trkCopySel.from !== trkCamId) trkCopySel = { from: trkCamId, ids: new Set(others.map(c => c.id)) };
+  const h = others.map(c => `<label class="chk"><input type="checkbox" data-cam="${esc(c.id)}"${trkCopySel.ids.has(c.id) ? " checked" : ""}> ${esc(c.name)}</label>`).join("");
+  if ($("#trkCopyTo").innerHTML !== h) $("#trkCopyTo").innerHTML = h;
+  const n = [...trkCopySel.ids].filter(id => others.some(c => c.id === id)).length, what = $("#trkCopyFrame").checked || $("#trkCopyTune").checked;
+  $("#trkCopyGo").disabled = !n || !what;
+  $("#trkCopyGo").textContent = n === 1 ? "Kopiëren naar 1 camera" : `Kopiëren naar ${n} camera's`;
+}
+$("#trkCopyTo").addEventListener("change", (e) => {
+  const i = e.target.closest("input[data-cam]"); if (!i || !trkCopySel) return;
+  i.checked ? trkCopySel.ids.add(i.dataset.cam) : trkCopySel.ids.delete(i.dataset.cam); trkCopyRender();
+});
+$("#trkCopyFrame").onchange = $("#trkCopyTune").onchange = () => trkCopyRender();
+$("#trkCopyGo").onclick = async () => {
+  const to = [...(trkCopySel?.ids || [])].filter(id => id !== trkCamId && camById(id));
+  const frame = $("#trkCopyFrame").checked, tune = $("#trkCopyTune").checked;
+  if (!to.length || !(frame || tune)) return;
+  const names = to.map(id => camById(id)?.name || id).join(", "), wat = [frame && "het kader", tune && "hoe volgen"].filter(Boolean).join(" en ");
+  if (!await askConfirm(`Zet ${wat} van ${camById(trkCamId)?.name || ""} ook op ${names}? De huidige instellingen daar worden vervangen.`,
+    { title: "Kopiëren naar andere camera's", yes: "Kopiëren" })) return;
+  if (trkDirty) await trkSaveFrame();
+  if (tunePending) await trkTuneSave(false);   // eerst de laatste wijziging bewaren, dan pas kopiëren
+  const r = await post("/api/track/copy", { cam: trkCamId, to, frame, tune });
+  if (!r.ok) return toast(r.error || "Kopiëren mislukt");
+  toast(`Gekopieerd naar ${(r.names || []).join(", ")}`, true);
+  loadConfig();
+};
+let tunePending = false;   // afstelling gewijzigd, opslaan staat nog in de wachtrij (400 ms)
 async function trkTuneSave(reset) {
+  tunePending = false; clearTimeout(trkTuneT); clearTimeout(tcSaveT);
   const c = camById(trkCamId);
   if (!c) return;
   const tune = {};
@@ -3205,7 +3334,7 @@ async function trkTuneSave(reset) {
 $$("#trkTune input[data-k]").forEach(i => i.addEventListener("input", () => {
   $("#" + i.id + "V").textContent = TUNE_FMT[i.dataset.k](i.value);
   if (i.dataset.k === "speed" || i.dataset.k === "walk") tcRender();   // volgsnelheid schaalt de curve mee
-  clearTimeout(trkTuneT); trkTuneT = setTimeout(() => trkTuneSave(false), 400);
+  clearTimeout(trkTuneT); tunePending = true; trkTuneT = setTimeout(() => trkTuneSave(false), 400);
 }));
 /* ---- 🧑 curve van het terughalen (#tcGraph), zoals de grafiek in Sticks afstellen.
    x = waar de persoon staat t.o.v. de witte stippellijn (−50 … +50 % van de beeldbreedte), y = hoe hard de camera
@@ -3276,17 +3405,14 @@ function tcRender() {
   $("#tcAdd").disabled = pts.length >= TC_MAX_PTS;
   $$("[data-tc]").forEach(b => { b.classList.toggle("on", b.dataset.tc === cv.mode); b.setAttribute("aria-pressed", b.dataset.tc === cv.mode ? "true" : "false"); });
   // uitleg en welk advies nu past (in de lijn van wat gekozen is)
-  const pull25 = tcPull(pts, 0.125), std25 = tcPull(TC_PRESETS.standaard, 0.125);
-  $("#tcTxt").innerHTML = `Staat hij <b>${pct(0.125)}</b> naast de stippellijn, dan draait de camera <b>${pct(pull25)}</b> van het beeld per seconde`
-    + (Math.abs(pull25 - std25) > 0.005 ? ` (standaard ${pct(std25)})` : "") + `; loopt hij, dan komt zijn eigen loopsnelheid erbij. `
-    + `<b>Dubbelklik</b> in de grafiek = ankerpunt erbij, dubbelklik op een punt = weghalen. `
-    + `Geel = waar zijn midden kan staan terwijl hij helemaal binnen het kader blijft. Stippellijn = standaard bij deze volgsnelheid. Bij de beeldrand haalt de camera hem nog harder terug.`;
+  $("#tcTxt").innerHTML = `Naar rechts = verder van de witte lijn, omhoog = sneller terugdraaien. In het <b>gele vlak</b> blijft de camera stil. `
+    + `<b>Dubbelklik</b> in de grafiek = punt erbij, op een punt = weghalen.`;
   const dz = Math.min(dl, dr);
   $$("#tcGuide [data-g]").forEach(el => el.classList.toggle("hit", el.dataset.g === "jitter" && dz <= TC_MIN_DEAD + 0.005));
 }
 function tcSet(cv) {
   tcLocal = cv; tcDirty = Date.now(); tcRender();
-  clearTimeout(tcSaveT); tcSaveT = setTimeout(() => trkTuneSave(false), 400);
+  clearTimeout(tcSaveT); tunePending = true; tcSaveT = setTimeout(() => trkTuneSave(false), 400);
 }
 const TC_MAX_PTS = 8, TC_GAP = 0.05;   // = CURVE_MAX_PTS in tracker.py; punten minstens 5 % uit elkaar
 function tcPtMove(i, x, y) {
@@ -3381,11 +3507,20 @@ function trkOpen(camId) {
   $("#trkEmpty").hidden = false; $("#trkEmpty").textContent = "Klik op <b>Nieuw beeld</b> om personen te zoeken.";
   $("#dlgTrack").showModal(); trkRender(); trkLook();
 }
-$("#btnTrackSet").onclick = () => trkOpen(ctrlCam);
 const trkCamLimits = () => ({ ...(camById(trkCamId)?.track_limits || {}) });
-$("#trkCam").onchange = (e) => { trkCamId = e.target.value; trkLookData = null; trkLim = { limits: trkCamLimits(), pan: null, pan_error: "" }; $("#trkImg").hidden = true; trkRender(); trkLook(); };
+function trkSwitch(id) {
+  if (!id || id === trkCamId) return;
+  trkCamId = id; trkLookData = null; trkDirty = false; tcLocal = null; trkLim = { limits: trkCamLimits(), pan: null, pan_error: "" };
+  $("#trkImg").hidden = true; trkRender(); trkLook();
+}
+$("#trkCams").addEventListener("click", (e) => { const b = e.target.closest("button[data-cam]"); if (b) trkSwitch(b.dataset.cam); });
+$("#trkPeople").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.i != null) return trkPick(+b.dataset.i);
+  if (!(track[trkCamId] || {}).on) { await toggleTrack(trkCamId); setTimeout(() => $("#dlgTrack").open && trkLook(), 2500); return; }
+  const r = await post("/api/track/pick", { cam: trkCamId, auto: true }); if (!r.ok) toast(r.error || "Mislukt"); trkLook();
+});
 $("#trkLook").onclick = trkLook;
-$("#trkAuto").onclick = async () => { const r = await post("/api/track/pick", { cam: trkCamId, auto: true }); if (!r.ok) toast(r.error || "Mislukt"); trkLook(); };
 $("#trkToggle").onclick = async () => { await toggleTrack(trkCamId); setTimeout(() => $("#dlgTrack").open && trkLook(), 2500); };
 $("#trkReset").onclick = () => { trkF = { ...TRK_DEFAULT }; trkSaveFrame(); };
 $("#trkDone").onclick = () => $("#dlgTrack").close();
@@ -5562,7 +5697,6 @@ const TIPS = {
   af_off: { t: "AF hand", d: "Handmatige focus: de scherpte blijft staan. Bijstellen met <i>Focus ver</i> en <i>Focus dichtbij</i>." },
   af_push: { t: "One-push", d: "Stelt één keer automatisch scherp en zet daarna de focus vast (handmatig). Handig als AF blijft zoeken." },
   track: { t: "Persoon volgen", d: "De camera draait automatisch mee met de spreker (alleen links/rechts; hoogte en zoom blijven staan). Handbediening, home of een preset zet volgen weer uit.", keys: ["track"] },
-  trackset: { t: "Kader…", d: "Kader en persoon kiezen: instellen waar de persoon in beeld moet blijven, grenzen links/rechts en aanklikken wie gevolgd wordt. Eén beeld, geen live beeld." },
   spPan: { t: "Pan-snelheid", d: "Hoe snel de camera links/rechts draait met de pijlen en het toetsenbord (1–24). Geldt voor dit scherm." },
   spTilt: { t: "Tilt-snelheid", d: "Hoe snel de camera omhoog/omlaag draait met de pijlen en het toetsenbord (1–20). Geldt voor dit scherm." },
   spZoom: { t: "Zoomsnelheid", d: "Hoe snel <i>Zoom +</i> en <i>Zoom −</i> (en de toetsen) zoomen (1–7). Geldt voor dit scherm." },
@@ -5582,11 +5716,11 @@ const TIPS = {
   padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Standaard, Vertraagd, Direct of een eigen curve) instellen, met de stand van de stick live erbij. Geldt voor alle schermen en knoppenprofielen." },
   faceSeen: { t: "Gezicht herkend", d: "De app ziet het gezicht van de gekozen persoon en weet zeker dat hij de goede volgt. Het gezicht wordt alleen gebruikt zolang je volgt en nergens opgeslagen." },
   faceCloth: { t: "Op kleding", d: "Het gezicht is nu niet te zien of te klein (te ver weg, omgedraaid). De camera houdt de persoon vast aan zijn kleding en plek, tot het gezicht weer herkend wordt." },
-  tcStd: { t: "Standaard", d: "Recht evenredig: twee keer zo ver van de stippellijn = twee keer zo hard terughalen. Zo volgde de app altijd." },
-  tcRustig: { t: "Rustig", d: "Dichtbij de stippellijn stuurt de camera maar zacht bij, verder weg wel stevig. Minder slingeren en heen-en-weer, iets meer achterlopen." },
-  tcKrachtig: { t: "Krachtig", d: "Haalt hem al vlak naast de stippellijn stevig terug. Strak in beeld, maar onrustiger en kan voorbij schieten." },
-  tcEigen: { t: "Eigen", d: "Sleep de ankerpunten in de grafiek (of focus een punt en gebruik de pijltjes, Shift = grotere stap). Dubbelklik in de grafiek = punt erbij, dubbelklik op een punt (of Delete) = weghalen. Links en rechts zijn altijd gelijk." },
-  tcAdd: { t: "Ankerpunt toevoegen", d: "Zet een extra punt op de curve, in het grootste gat (maximaal 8). Of dubbelklik in de grafiek op de plek waar je het wilt. Daarna kun je het verslepen." },
+  tcStd: { t: "Normaal", d: "Aanbevolen. Hoe verder van de witte lijn, hoe harder de camera hem terughaalt." },
+  tcRustig: { t: "Rustig", d: "Zacht bijsturen: weinig bewegen, iets meer achterlopen." },
+  tcKrachtig: { t: "Strak", d: "Stevig bijsturen: altijd in beeld, maar onrustiger." },
+  tcEigen: { t: "Eigen", d: "Je eigen curve: sleep de punten. Dubbelklik = punt erbij of weg." },
+  tcAdd: { t: "Ankerpunt toevoegen", d: "Extra punt op de curve (maximaal 8). Daarna kun je het verslepen." },
   calDz: { t: "Dode zone", d: "Zo ver kun je de stick duwen zonder dat de camera beweegt (tegen kruipen van een stick die niet precies in het midden terugveert). Standaard 18%; rechter stick als focus 35% (met <i>Gescheiden sticks</i> = tilt: 18%, zolang je hem niet zelf afstelt)." },
   calMax: { t: "Maximaal", d: "Hoeveel van de maximale snelheid de stick helemaal uitgeduwd geeft. De max. pan/tilt-snelheid in de Xbox-kaart (per scherm) telt daar nog bij." },
 };
@@ -5656,12 +5790,11 @@ const TOUR_STEPS = [
       <li>Het gezicht wordt alleen gebruikt zolang je volgt en <b>nergens opgeslagen</b>.</li></ul>` },
   { target: ["#btnTrack"], title: ic("track") + " Persoon volgen", text: () => `<p>De camera volgt de persoon die het grootst in beeld is (meestal de spreker) en blijft bij die persoon, herkend aan de kleding. Hij <b>draait alleen links/rechts</b>; tilt en zoom blijven staan.</p>
       <p>Handbediening, home, stop of een andere preset zet volgen weer uit. Toets: <kbd>T</kbd>.</p>` },
-  { target: ["#btnTrackSet"], title: ic("image") + " Kader en persoon kiezen", text: () => `<p><b>Kader…</b> opent één beeld van de camera (geen live beeld) met de gevonden personen. Hetzelfde venster open je ook met <b>Kader…</b> onderin <b>Wie volgen?</b> in de kolomkop, handig op volledig scherm.</p>
-      <ul><li><b>Klik op een persoon</b> om precies die te volgen; komt iemand anders voorbij, dan blijft de camera bij jouw keuze.</li>
-      <li>Sleep de <b>oranje lijnen</b> voor het kader: staat de persoon stil binnen het kader, dan staat de camera ook stil; loopt hij, of komt hij eruit, dan loopt de camera mee en houdt hem op de <b>witte stippellijn</b>.</li>
-      <li><b>Grenzen links en rechts</b>: hoe ver de camera mag draaien tijdens het volgen (draai met de pijlen en klik <i>Grens … = hier</i>).</li>
-      <li><b>Terughalen</b>: de grafiek laat zien hoe hard de camera de persoon terughaalt naar de stippellijn. Kies <i>Rustig</i> of <i>Krachtig</i>, of <b>sleep de ankerpunten</b>; dubbelklik = punt erbij of weg (tot 8). De drie blokjes eronder zeggen wat je doet als hij slingert, te laat is of schokt.</li>
-      <li><b>Afstelling</b>: te onrustig, zet dan de volgsnelheid lager of <i>Meelopen vanaf</i> hoger; per camera. Tijdens het volgen staat erboven wat de app gemeten heeft; een gele regel <b>Volgt op schatting</b> betekent dat hij de positie of zoom van de camera niet kan lezen. <b>Meetlog</b> downloadt wat de app zag en deed.</li></ul>` },
+  { target: ["#presetArea .facebtn"], title: ic("image") + " Kader en persoon kiezen", text: () => `<p>Ga met de muis over <b>Wie volgen?</b> en klik onderin op <b>Kader…</b> (op een tablet: tik op <b>Wie volgen?</b>). Dan opent <b>Volgen instellen</b>: links één foto van de camera, rechts drie stappen. Bovenaan kies je de camera en zet je volgen <b>aan</b> of <b>stop</b> je het.</p>
+      <ul><li><b>1. Wie volgen?</b> Klik op een persoon in de foto, of kies <i>Automatisch</i>.</li>
+      <li><b>2. Waar in beeld?</b> Sleep de oranje lijnen (het kader) en de witte lijn (waar hij komt te staan).</li>
+      <li><b>3. Hoe volgen?</b> <i>Rustig</i>, <i>Normaal</i> of <i>Strak</i>.</li>
+      <li>Onder de foto: <b>hoe ver de camera mag draaien</b>. Onder <b>Geavanceerd</b>: de grafiek, snelheden, meetlog en <b>kopiëren naar andere camera's</b>.</li></ul>` },
   { target: ["#padCard"], small: ["#padBar"], title: ic("gamepad") + " Xbox-controller", text: () => `<p>Verbind een Xbox-controller via Bluetooth of USB en druk op een knop. Standaard:</p>
       <ul><li>linker stick = bewegen, RT/LT = zoom, rechter stick = focus</li><li>A/B/X/Y = preset 1–4, met LB erbij 5–8</li>
       <li>D-pad ←/→ = andere camera, ↑/↓ = focus ver/dichtbij (vasthouden), RB = volgen</li><li>View = alles stoppen</li></ul>
@@ -5684,7 +5817,7 @@ const TOUR_STEPS = [
   { target: ["#btnWall"], menu: "main", title: ic("maximize") + " Volledig scherm", text: () => `<p>Alle camera's schermvullend, alleen om te bedienen (opslaan en laden zijn daar verborgen). De tegels worden vanzelf zo groot dat ze het scherm vullen. Met de schuifbalk onder de vensters sleep je de verdeling tussen vensters en presets (dubbelklik = automatisch). Toets <kbd>F</kbd>, terug met <kbd>Esc</kbd>.</p>
     <p>Op volledig scherm zijn de <b>camerabediening</b> (toets <kbd>${esc(keyLabel(keyOf("ctrl")) || "C")}</kbd>), de <b>Xbox-instellingen</b> (<kbd>${esc(keyLabel(keyOf("pad")) || "X")}</kbd>), <b>YouTube</b> (<kbd>${esc(keyLabel(keyOf("youtube")) || "Y")}</kbd>) en de <b>liederen</b> (<kbd>${esc(keyLabel(keyOf("songs")) || "L")}</kbd>) vensters.
       Ze staan altijd <b>naast elkaar in de balk bovenaan</b>, even hoog, en de camera's schuiven zo ver mogelijk naar beneden. <b>Sleep een venster aan de titelbalk op een ander venster</b> om van plek te wisselen: het neemt die plek in en de andere schuiven één plek op.</p>
-    <p>Het <b>volgkader</b> stel je daar in via <b>Wie volgen?</b> in de kolomkop: ga erover met de muis en klik onderin op <b>Kader…</b> (of open de camerabediening).</p>
+    <p>Het <b>volgkader</b> stel je daar in via <b>Wie volgen?</b> in de kolomkop: ga erover met de muis en klik onderin op <b>Kader…</b>.</p>
     <p>Het menu is daar verborgen: druk <kbd>${esc(keyLabel(keyOf("help")) || "?")}</kbd> voor <b>hulp</b>: alle sneltoetsen op een rij, met een knop om ze aan te passen.</p>` },
   { target: ["#btnLog"], menu: "main", title: ic("list") + " Activiteitenlog", text: () => `<p>Hier zie je achteraf <b>wie wat deed</b> en vanaf welk apparaat: presets oproepen en opslaan, handbediening, instellingen, back-ups, pincode. Ook <b>fouten</b> (camera niet bereikbaar, mixer weg) en welke camera op de mixer <b>in beeld</b> stond.</p><p>Geef elk apparaat een naam (bijv. <i>iPad regie</i>), dan staat die in het log. Nieuwe fouten zie je als rood getal in het menu. Filteren, zoeken en downloaden kan ook.</p>` },
   { target: ["#alertBar"], show: () => { alertDemo = true; alertCheck(); }, hide: () => { alertDemo = false; $("#alertBar").classList.remove("show"); alertPrev = new Map(); alertCheck(); },
