@@ -166,7 +166,6 @@
     overflow: hidden; text-overflow: ellipsis; }
   .colhead .livename.chosen { color: var(--accent); }
   .colhead .livename.adj { color: var(--warn); }
-  .colhead .ctl { font-size: 11px; color: var(--accent); }
   .col .grid { --tile: var(--ctile, 115px); gap: 8px; }
   .col .tile .meta { padding: 5px 7px; }
   .col .tile .name { font-size: 13px; }
@@ -924,7 +923,6 @@
   .card h2 { font-size: 13px; letter-spacing: .5px; }
   .col { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--cardshadow); }
   .col.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring), var(--cardshadow); }
-  .colhead .ctl { font-weight: 600; }
   .tile { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--cardshadow); }
   .tile:hover { border-color: var(--accent); }
   .tile .num { background: var(--ring); color: var(--accent); border-radius: 999px; padding: 1px 8px; }
@@ -2017,7 +2015,7 @@ function renderPresets() {
       const col = document.createElement("div"); col.className = "col" + (c.id === ctrlCam ? " sel" : "") + (midiOnAir(c.id) ? " onair" : "") + (presetLocked(c.id) ? " locked" : "");
       const ln = lastPreset[c.id], lst = ln ? presetState(c.id, ln) : "";
       col.innerHTML = `<div class="colhead" title="Klik om deze camera met de pijltjes of de controller te bedienen">
-        ${camDot(c.id)}<b>${esc(c.name)}</b>${camHotkey(c, i) ? `<span class="key" title="Sneltoets om deze camera te kiezen (instelbaar bij Sneltoetsen in het menu)">${esc(keyLabel(camHotkey(c, i)))}</span>` : ""}${c.id === ctrlCam ? '<span class="ctl" title="Deze camera wordt bediend">●</span>' : ""}${midiOnAir(c.id) ? '<span class="onair" title="Deze camera is op de videomixer gekozen (rode knop)">IN BEELD</span>' : ""}${osdOpen[c.id] ? '<span class="osdtag" title="Het OSD-menu van deze camera staat open (ook in de livestream)">OSD-MENU</span>' : ""}${padPinOn() ? `<button class="padpin${padFixed() === c.id ? " on" : ""}" title="${padFixed() === c.id ? "De Xbox-controller bestuurt vast deze camera. Klik = weer meewisselen met de selectie" : "Klik = de Xbox-controller vast op deze camera zetten (blijft hier, ook als je op het scherm een andere camera kiest)"}" aria-label="Xbox-controller vast op ${esc(c.name)}" aria-pressed="${padFixed() === c.id}">${ic("gamepad")}</button>`
+        ${camDot(c.id)}<b>${esc(c.name)}</b>${camHotkey(c, i) ? `<span class="key" title="Sneltoets om deze camera te kiezen (instelbaar bij Sneltoetsen in het menu)">${esc(keyLabel(camHotkey(c, i)))}</span>` : ""}${midiOnAir(c.id) ? '<span class="onair" title="Deze camera is op de videomixer gekozen (rode knop)">IN BEELD</span>' : ""}${osdOpen[c.id] ? '<span class="osdtag" title="Het OSD-menu van deze camera staat open (ook in de livestream)">OSD-MENU</span>' : ""}${padPinOn() ? `<button class="padpin${padFixed() === c.id ? " on" : ""}" title="${padFixed() === c.id ? "De Xbox-controller bestuurt vast deze camera. Klik = weer meewisselen met de selectie" : "Klik = de Xbox-controller vast op deze camera zetten (blijft hier, ook als je op het scherm een andere camera kiest)"}" aria-label="Xbox-controller vast op ${esc(c.name)}" aria-pressed="${padFixed() === c.id}">${ic("gamepad")}</button>`
           : ""}
         ${presetLocked(c.id) ? `<span class="locktag" title="In beeld en op slot: presets en home zijn geblokkeerd, bewegen met de controller kan wel">${ic("lock")}SLOT</span>` : ""}
         <span class="livename${lst ? " " + lst : ""}">${!ln ? "" : lst === "live" ? "LIVE: " + esc(c.presets[ln] || "preset " + ln) : !tileLabels() ? "" : lst === "adj" ? `Aangepast (was ${esc(c.presets[ln] || "preset " + ln)})` : "Geselecteerd: " + esc(c.presets[ln] || "preset " + ln)}</span>${cfg.midi?.enabled ? `<button class="lockbtn${lockSet(c.id) ? " on" : ""}${midiMapped(c.id) ? "" : " na"}" title="${!midiMapped(c.id) ? "Slot niet mogelijk: deze camera hangt aan geen ingang van de videomixer (koppelen bij Menu → Instellingen → Videomixer)" : lockSet(c.id) ? "Slot aan: zolang deze camera in beeld is (videomixer) kun je geen preset of home kiezen; bewegen met de controller kan wel. Klik = slot uit" : "Slot uit. Klik = presets blokkeren zolang deze camera in beeld is (videomixer); bewegen met de controller blijft mogelijk"}" aria-label="Slot bij in beeld">${ic(lockSet(c.id) ? "lock" : "unlock")}</button>` : ""}${trackBtnHtml(c.id)}</div>`;
