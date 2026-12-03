@@ -1477,8 +1477,9 @@ def track_pick(cam, i=None, auto=False):
 # pts = twee punten [[x, y], [x, y]] (0–1) van de eigen curve. Alleen via POST /api/pad/cal; /api/config behoudt hem.
 PAD_CURVES = ("standaard", "vertraagd", "direct", "eigen")
 PAD_CAL_DEFAULT = {
-    "left": {"dz": 0.18, "max": 1.0, "curve": "standaard", "pts": [[0.33, 0.11], [0.67, 0.44]]},
-    "right": {"dz": 0.35, "max": 1.0, "curve": "standaard", "pts": [[0.33, 0.11], [0.67, 0.44]]},
+    # 🧑 standaardcurve = "direct" (lineair; op verzoek 2 dec 2026). "standaard" (v², UI: Geleidelijk) blijft als keuze.
+    "left": {"dz": 0.18, "max": 1.0, "curve": "direct", "pts": [[0.33, 0.11], [0.67, 0.44]]},
+    "right": {"dz": 0.35, "max": 1.0, "curve": "direct", "pts": [[0.33, 0.11], [0.67, 0.44]]},
 }
 
 
