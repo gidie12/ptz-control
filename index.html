@@ -549,6 +549,7 @@
   .padcam .pclbl { margin-bottom: 5px; }
   .padcams { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 5px; margin-bottom: 5px; }
   .padcams .padtog { justify-content: center; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .padcams .padtog.auto { grid-column: 1 / -1; }   /* Automatisch op een eigen rij boven Cam 1, Cam 2, … */
   #dlgOsd { width: min(520px, 94vw); }
   .osdtop { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .osdtop select { width: auto !important; min-width: 160px; }
@@ -1998,7 +1999,7 @@ async function loadConfig() {
   if (view === null && cfg.cameras.length > 1) view = ALL;
   if (view !== ALL && !camById(view)) view = cfg.cameras[0]?.id ?? null;
   if (!camById(ctrlCam)) ctrlCam = view !== ALL ? view : padFixed() || cfg.cameras[0]?.id || null;   // bij de start: de controllercamera
-  if (ctrlPinned()) ctrlCam = ctrlPinned();   // 🧑 bediening vast op een camera (dit scherm)
+  if (ctrlLock()) ctrlCam = ctrlLock();   // 🧑 bediening vast op een camera, of Automatisch met een vaste Xbox-camera
   render(); renderBackup(); renderPadProfiles(); renderPadCam(); renderCtrlCam(); renderPadMap(); renderLoad(); renderCap(); renderKeyHints(); trkRender();
   if ($("#dlgCal").open) calRender();
 }
@@ -2046,10 +2047,11 @@ function renderTabs() {
 // Kies welke camera bediend wordt (pijltjes, 1–9, controller) zonder de weergave "Alle camera's" te verlaten.
 function selectCam(c, origin) {
   if (!c) return;
-  const pin = ctrlPinned();
-  if (pin && c.id !== pin) {          // 🧑 bediening staat vast: alleen de weergave wisselt, de bediening blijft
+  const pin = ctrlLock();
+  if (pin && c.id !== pin && origin !== "pad") {   // 🧑 bediening staat vast: alleen de weergave wisselt, de bediening blijft
     if (view !== ALL) { view = c.id; render(); }
-    return toast(`Bediening staat vast op ${camById(pin).name} (Bestuurt in de bediening)`, true);
+    return toast(ctrlPinned() ? `Bediening staat vast op ${camById(pin).name} (Bestuurt in de bediening)`
+                              : `Bediening volgt de Xbox-controller (${camById(pin).name})`, true);
   }
   if (pressed.size || hand.dir) { pressed.clear(); handHalt(true); }   // geen beweging laten doorlopen op de vorige camera
   ctrlCam = c.id;
@@ -2060,7 +2062,7 @@ function selectCam(c, origin) {
 
 function setView(id) {
   view = id;
-  if (id !== ALL && !ctrlPinned()) ctrlCam = id;
+  if (id !== ALL && !ctrlLock()) ctrlCam = id;
   render();
 }
 
@@ -2135,7 +2137,7 @@ function renderPresets() {
         if (e.target.closest(".trk")) { e.stopPropagation(); return faceBtnClick(c.id); }
         if (e.target.closest(".lockbtn")) { e.stopPropagation(); return toggleLock(c.id); }
         if (e.target.closest(".padpin")) { e.stopPropagation(); return setPadCam(padFixed() === c.id ? "" : c.id, true); }
-        if (!ctrlPinned()) { ctrlCam = c.id; renderPresets(); renderSide(); }
+        if (!ctrlLock()) { ctrlCam = c.id; renderPresets(); renderSide(); }
       };
       const g = document.createElement("div"); g.className = "grid";
       const nums = presetNums();
@@ -2184,7 +2186,7 @@ function renderSide() {
 async function presetClick(camId, n, el, keepSel) {
   if (viewOnly()) return pinPrompt();
   // opslaan-modus: een shot opslaan op een andere camera wisselt de bediende camera (en dus de Xbox) niet; bediening vast: blijft
-  if (!keepSel && !storeMode && !ctrlPinned()) ctrlCam = camId;   // keepSel: Xbox met vaste camera verandert de selectie op het scherm niet
+  if (!keepSel && !storeMode && !ctrlLock()) ctrlCam = camId;   // keepSel: Xbox met vaste camera verandert de selectie op het scherm niet
   if (storeMode) {
     const c = camById(camId);
     const label = c.presets[n] ? `“${c.presets[n]}” (${n})` : `preset ${n}`;
@@ -3626,29 +3628,37 @@ function setPadCam(id, say) {
   if (say) toast(id ? `Controller bestuurt vast: ${camById(id).name}` : "Controller volgt de geselecteerde camera", true);
 }
 /* 🧑 Welke camera de bediening (zijbalk / venster Bediening) bestuurt (2 dec 2026: "automatisch schakelen of via knoppen,
-   net zoals bij Xbox"): geen knop aan = automatisch (de camera die je aanklikt), Cam n aan = vast op die camera. Vast =
-   tegels/kolommen/tabbladen, sneltoetsen, Meewisselen en de Xbox-koppeling veranderen de bediende camera niet. Per scherm. */
-let ctrlPin = store.get("ctrlPin") || "";
+   net zoals bij Xbox"; 3 dec 2026: knop Automatisch, standaard bij het opstarten, volgt de Xbox-controller):
+   - Automatisch (ctrlPin = ""): heeft de Xbox-controller een vaste camera, dan bestuurt de bediening die camera (aanklikken
+     verandert hem niet, de Xbox-knoppen Cam n / D-pad wel); volgt de controller de selectie, dan is het de camera die je aanklikt.
+   - Cam n aan = vast op die camera: tegels/kolommen/tabbladen, sneltoetsen, Meewisselen en de Xbox-koppeling veranderen
+     de bediende camera niet. Per scherm, niet bewaard: bij het opstarten staat hij altijd op Automatisch. */
+let ctrlPin = "";
 function ctrlPinned() { try { return ctrlPin && camById(ctrlPin) ? ctrlPin : ""; } catch { return ""; } }
+function ctrlLock() { return ctrlPinned() || padFixed(); }   // camera waar de bediening nu aan vast zit ("" = volgt de klik)
 function renderCtrlCam() {
   const box = $("#ctrlCamBtns"); if (!box) return;
   const cur = ctrlPinned();
-  box.innerHTML = (cfg.cameras || []).map((c, i) =>
-    `<button class="padtog${c.id === cur ? " on" : ""}" data-cam="${esc(c.id)}" aria-pressed="${c.id === cur}" aria-label="Bediening vast op ${esc(c.name)}" title="${c.id === cur ? `Bediening bestuurt vast ${esc(c.name)}. Klik = weer automatisch (de camera die je aanklikt)` : `Bediening vast op ${esc(c.name)}`}">Cam ${i + 1}</button>`).join("");
-  box.querySelectorAll("button").forEach(b => b.onclick = () => setCtrlPin(b.dataset.cam === ctrlPinned() ? "" : b.dataset.cam, true));
+  box.innerHTML = `<button class="padtog auto${cur ? "" : " on"}" data-cam="" aria-pressed="${!cur}" title="Automatisch: volgt de camera van de Xbox-controller (of de camera die je aanklikt als de controller meewisselt)">Automatisch</button>` +
+    (cfg.cameras || []).map((c, i) =>
+    `<button class="padtog${c.id === cur ? " on" : ""}" data-cam="${esc(c.id)}" aria-pressed="${c.id === cur}" aria-label="Bediening vast op ${esc(c.name)}" title="${c.id === cur ? `Bediening bestuurt vast ${esc(c.name)}. Klik = weer automatisch` : `Bediening vast op ${esc(c.name)}`}">Cam ${i + 1}</button>`).join("");
+  box.querySelectorAll("button").forEach(b => b.onclick = () => setCtrlPin(b.dataset.cam && b.dataset.cam !== ctrlPinned() ? b.dataset.cam : "", true));
   $("#ctrlCamBox").hidden = (cfg.cameras || []).length < 2;
 }
 function setCtrlPin(id, say) {
   if (id && !camById(id)) id = "";
-  ctrlPin = id; store.set("ctrlPin", id);
-  if (id && ctrlCam !== id) {
+  ctrlPin = id;
+  const to = ctrlLock();                // Automatisch → terug naar de camera van de Xbox-controller (als die vast staat)
+  if (to && ctrlCam !== to) {
     if (pressed.size || hand.dir) { pressed.clear(); handHalt(true); }   // geen toetsbeweging laten doorlopen op de vorige camera
-    ctrlCam = id; if (view !== ALL) view = id;
+    ctrlCam = to; if (view !== ALL) view = to;
     render();
-    if (!viewOnly()) post("/api/select", { cam: id, origin: "pin" });
+    if (!viewOnly()) post("/api/select", { cam: to, origin: id ? "pin" : "pad" });
   }
   renderCtrlCam(); renderPresets(); renderSide();
-  if (say) toast(id ? `Bediening bestuurt vast: ${camById(id).name}` : "Bediening volgt de camera die je aanklikt", true);
+  if (say) toast(id ? `Bediening bestuurt vast: ${camById(id).name}`
+               : padFixed() ? `Bediening automatisch: volgt de Xbox-controller (${camById(padFixed()).name})`
+               : "Bediening automatisch: volgt de camera die je aanklikt", true);
 }
 const B = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 // Knopindeling staat in cameras.json (cfg.pad_map), zodat alle schermen dezelfde indeling hebben.
@@ -4884,10 +4894,10 @@ function connectEvents() {
       if (ev.server) serverAddr = ev.server;
       Object.assign(lastPreset, ev.last_preset || {});
       adjusted = Object.assign({}, ev.adjusted || {});
-      if (ev.active && $("#chkFollow").checked && !ctrlPinned() && camById(ev.active)) { ctrlCam = ev.active; if (view !== ALL) view = ev.active; }
+      if (ev.active && $("#chkFollow").checked && !ctrlLock() && camById(ev.active)) { ctrlCam = ev.active; if (view !== ALL) view = ev.active; }
       render();
     } else if (ev.type === "select") {
-      if ($("#chkFollow").checked && !ctrlPinned() && camById(ev.cam) && ev.cam !== ctrlCam) {
+      if ($("#chkFollow").checked && !ctrlLock() && camById(ev.cam) && ev.cam !== ctrlCam) {
         ctrlCam = ev.cam; if (view !== ALL) view = ev.cam;
         render(); toast("Camera: " + camById(ev.cam).name, true);
       }
@@ -5773,7 +5783,7 @@ const TIPS = {
   spFocus: { t: "Focussnelheid", d: "Hoe snel <i>Focus ver</i> en <i>Focus dichtbij</i> (en de toetsen) scherpstellen (1–7). Geldt voor dit scherm." },
   padSoft: { t: "Zachte beweging", d: "Hoe geleidelijk de camera optrekt en hoe fijn de stick rond het midden reageert. <i>Uit</i> = direct op snelheid; 50% ≈ 1 s naar topsnelheid; 100% (extra zacht) ≈ 2 s. Stoppen gaat altijd direct. Geldt voor dit scherm." },
   padSplit: { t: "Gescheiden sticks", d: "Linker stick alleen links/rechts (pan), rechter stick alleen omhoog/omlaag (tilt). Focus zit dan niet meer op de rechter stick. <i>Pan only</i> is uitgeschakeld zolang dit aan staat; <i>Tilt omkeren</i> werkt op de rechter stick. Geldt voor dit scherm." },
-  ctrlCam: { t: "Bestuurt", d: "Welke camera deze bediening (pijlen, zoom, focus, sneltoetsen 1–9) bestuurt. Geen knop aan = automatisch: de camera die je aanklikt (tegel, kolom, tabblad of sneltoets). Klik op <i>Cam 1</i>, <i>Cam 2</i>, … = de bediening blijft op die camera, ook als je daarna een preset op een andere camera aanklikt. Nog een keer klikken = weer automatisch. Geldt voor dit scherm." },
+  ctrlCam: { t: "Bestuurt", d: "Welke camera deze bediening (pijlen, zoom, focus, sneltoetsen 1–9) bestuurt. <i>Automatisch</i> (standaard bij het opstarten) = de camera van de Xbox-controller; wisselt de controller mee, dan de camera die je aanklikt. Klik op <i>Cam 1</i>, <i>Cam 2</i>, … = de bediening blijft op die camera, ook als je daarna een preset op een andere camera aanklikt. Geldt voor dit scherm." },
   padCam: { t: "Bestuurt", d: "Welke camera de Xbox-controller bestuurt: <i>Cam 1</i>, <i>Cam 2</i>, … (de volgorde van de camera's). Klik op een camera = de controller blijft op die camera, ook als je daarna op het scherm een andere camera, tegel of tabblad kiest. De camerabediening springt mee naar de gekozen camera (ook op schermen met <i>Meewisselen</i>), behalve als de bediening zelf vast staat. Nog een keer klikken = geen vaste camera: de controller volgt dan de camera die je op het scherm kiest (standaard). Met <i>Xbox-knop</i> aan (Menu → Instellingen → Weergave) ook via een knopje in de kolomkop. D-pad ←/→ wisselt in de vaste stand de controllercamera, en de bediening gaat mee. De keuze geldt voor dit scherm." },
   pFocus: { t: "Focus bij oproepen", d: "Wat er met de focus gebeurt als je deze preset oproept. <i>Zoals bij opslaan</i> (standaard): autofocus of handmatige focus zoals die stond toen de preset werd opgeslagen. <i>Altijd autofocus</i>, <i>Handmatige focus</i> (focus van de preset vasthouden) of <i>Niet aanpassen</i>. Geldt op alle schermen." },
   padPanOnly: { t: "Pan only", d: "De linker stick draait alleen links/rechts; omhoog/omlaag doet niets. Geldt voor alle camera's op dit scherm. Niet beschikbaar zolang <i>Gescheiden sticks</i> aan staat." },
@@ -5870,7 +5880,7 @@ const TOUR_STEPS = [
   { target: ["#padSplit"], title: ic("sticks") + " Gescheiden sticks", text: () => `<p>Met <b>Gescheiden sticks</b> (indigo = aan) draait de <b>linker stick alleen links/rechts</b> en de <b>rechter stick alleen omhoog/omlaag</b>, zoals bij veel camera- en droneregelaars. Focus zit dan niet meer op de rechter stick.</p><p>Zolang dit aan staat is <i>Pan only</i> uitgeschakeld; <i>Tilt omkeren</i> werkt dan op de rechter stick. Standaard uit, geldt voor dit scherm. Ook op een controllerknop te zetten (<i>Gescheiden sticks aan/uit</i>).</p>` },
   { target: ["#padPanOnly"], title: ic("width") + " Pan only", text: () => `<p>Klik om <b>Pan only</b> aan of uit te zetten; aan = knop indigo met <b>AAN</b>. De linker stick draait de camera dan alleen <b>links en rechts</b>, voor <b>alle camera's</b>; per ongeluk omhoog of omlaag duwen verandert de hoogte niet. Geldt voor dit scherm. Je kunt het ook op een controllerknop zetten (<i>Pan only aan/uit</i> in de knoppenindeling).</p>` },
   { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Eén afstelling voor alle schermen en knoppenprofielen. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
-  { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b> met een knop per camera. Staat er geen knop aan, dan schakelt de bediening vanzelf naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken = weer automatisch. Net als bij de Xbox-controller; geldt voor dit scherm.</p>` },
+  { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b>. Bij het opstarten staat <b>Automatisch</b> aan: de bediening volgt dan de camera van de Xbox-controller. Wisselt de controller mee, dan schakelt hij naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken of <b>Automatisch</b> = weer automatisch. Geldt voor dit scherm.</p>` },
   { target: ["#padCamBox"], title: ic("gamepad") + " Welke camera bestuurt de controller?", text: () => `<p>Bij <b>Bestuurt</b> staat een knop per camera: <b>Cam 1</b>, <b>Cam 2</b>, … Tik je erop, dan blijft de Xbox-controller op die camera (indigo), ook als je op het scherm een andere camera, tegel of tabblad aanklikt. Nog een keer tikken = weer los: staat er geen knop aan, dan volgt de controller de camera die je op het scherm kiest.</p><p>Met D-pad ←/→ wissel je in de vaste stand alleen de controllercamera. Geldt voor dit scherm.</p>` },
   { target: ["#padProfCard"], parent: "label", title: "Knoppenprofiel", text: () => `<p>Iedereen kan een eigen knoppenindeling hebben. Kies hier welk <b>profiel</b> deze controller op dit scherm gebruikt; elk scherm onthoudt zijn eigen keuze.</p>` },
   { target: ["#btnMap2"], title: "Knoppenindeling", text: () => `<p>Wil je andere knoppen? Hier geef je elke controllerknop een eigen functie. Je kunt ook een <b>nieuw profiel</b> maken (begint als kopie), en profielen hernoemen of verwijderen.</p>` },
