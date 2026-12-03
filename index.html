@@ -802,6 +802,8 @@
   body.wall #tileSizeCtl { display: none !important; }   /* 🧑 op volledig scherm regelt de schuifbalk (#wallSplit) de grootte (20 nov 2026) */
   /* 🧑 sleepbare scheiding vensters ↔ presets (alleen volledig scherm, met open vensters) */
   body.wall #presetArea.wfit .grid { grid-template-columns: repeat(auto-fill, var(--wt)); justify-content: center; }
+  /* 🧑 eigen verdeling + tegels al zo breed als de kolom: foto's hoger (bijsnijden aan de zijkanten) i.p.v. een leeg vlak (3 dec 2026) */
+  body.wall #presetArea.wfit.wtall .tile .img { aspect-ratio: auto; height: var(--wimgh); }
   #wallSplit { display: none; }
   body.wall #wallSplit.on { display: flex; position: fixed; left: 10px; right: 10px; top: var(--splity, 0); height: 18px; z-index: 27;
     align-items: center; justify-content: center; cursor: row-resize; touch-action: none; user-select: none; }
@@ -2796,7 +2798,7 @@ function splitPlace(y, maxed) {
   });
   sp.addEventListener("dblclick", () => { store.set("wallSplit", ""); dockLayout(); toast("Verdeling weer automatisch", true); });
 })();
-function wallTileReset() { const a = $("#presetArea"); a.classList.remove("wfit"); a.style.removeProperty("--wt"); }
+function wallTileReset() { const a = $("#presetArea"); a.classList.remove("wfit", "wtall"); a.style.removeProperty("--wt"); a.style.removeProperty("--wimgh"); }
 /* Tegelbreedte traploos (niet per kolomaantal): in .wfit hebben de kolommen een vaste breedte --wt (geen 1fr) en staat het raster
    gecentreerd. Hoogte groeit monotoon met de breedte, dus binair zoeken naar de grootste breedte die tot de onderrand past. */
 function fitWallTiles(keepBottom, free) {   // free = zelf gekozen verdeling: tegels mogen ook kleiner dan de ingestelde grootte
@@ -2817,6 +2819,21 @@ function fitWallTiles(keepBottom, free) {   // free = zelf gekozen verdeling: te
   } else if (hi <= lo) return;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; set(m); if (fits()) lo = m; else hi = m; }
   set(lo);
+  // 🧑 3 dec 2026 ("schuifbalk soepeler, geen lege vlakken"): bij een zelf gesleepte verdeling kunnen de tegels soms niet
+  // breder (een tegel meer per rij past niet, een minder geeft een extra rij die niet past). De rest ging dan naar een leeg
+  // vlak onder de presets. Nu worden de foto's hoger (tot 10:9, bijgesneden aan de zijkanten), traploos tot de onderrand.
+  if (free) {
+    const left = avail - card.getBoundingClientRect().height;
+    if (left > 2) {
+      const rows = Math.max(1, ...[...area.querySelectorAll(".grid")].map(g => new Set([...g.children].map(t => t.offsetTop)).size));
+      const img = grid.querySelector(".tile .img"), h0 = img ? img.getBoundingClientRect().height : lo * 9 / 16;
+      const h = Math.min(lo * 0.9, h0 + left / rows);
+      if (h > h0 + 0.5) {
+        area.style.setProperty("--wimgh", h.toFixed(1) + "px"); area.classList.add("wtall");
+        if (!fits()) { area.style.setProperty("--wimgh", Math.max(h0, h - (card.getBoundingClientRect().height - avail) / rows).toFixed(1) + "px"); }
+      }
+    }
+  }
   if (keepBottom) {   // ruimte die over is boven de camera's, zodat ze onderaan blijven
     const left = avail - card.getBoundingClientRect().height;
     if (left > 1) ytReserveTop(parseFloat(document.body.style.getPropertyValue("--ytrestop")) + left);
