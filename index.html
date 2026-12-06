@@ -625,6 +625,7 @@
   @media (max-width: 520px) { .trkhint { display: none; } .trktop { padding: 12px; position: static; } .trkleft { padding: 12px; } .tmodes, .tchips, .tsd { margin-left: 0; } }
   .trkrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
   .trkrow select { width: auto !important; min-width: 160px; }
+  #trkLink.on { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }   /* oranje lijnen gekoppeld */
   .trkst { font-size: 13px; font-weight: 600; color: var(--muted); padding: 5px 12px; border-radius: 999px; background: var(--panel2);
     max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trkst.on { color: var(--oktxt); background: var(--okbg); }
@@ -1482,7 +1483,7 @@
 
 <dialog id="dlgCal" aria-labelledby="calTitle">
   <h3 id="calTitle"><svg class="ic" data-i="sticks" aria-hidden="true"><use href="#i-sticks"/></svg> Sticks afstellen</h3>
-  <p class="small" style="margin:0 0 10px">Geldt voor <b>alle schermen en knoppenprofielen</b> (in deze workspace). Zolang dit venster open is, bestuurt de controller niets; beweeg een stick om te zien waar hij staat.</p>
+  <p class="small" style="margin:0 0 10px">Geldt voor knoppenprofiel <b id="calProf">Standaard</b> op alle schermen (in deze workspace). Elk profiel heeft een eigen afstelling. Zolang dit venster open is, bestuurt de controller niets; beweeg een stick om te zien waar hij staat.</p>
   <div class="caltabs" role="tablist">
     <button role="tab" data-side="left" id="calTabL">Linker stick</button><button role="tab" data-side="right" id="calTabR">Rechter stick</button>
   </div>
@@ -1829,6 +1830,7 @@
       <div class="trkrow">
         <button class="icon" id="trkLook" title="Eén beeld van de camera ophalen en personen zoeken (geen live beeld)"><svg class="ic" data-i="camera" aria-hidden="true"><use href="#i-camera"/></svg> Nieuw beeld</button>
         <span class="trkhelp" id="trkHelp" style="margin:0"></span><span style="flex:1"></span>
+        <button class="icon" id="trkLink" type="button" aria-pressed="true" data-tipk="trkLink"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg> <span>Lijnen gekoppeld</span></button>
         <button class="icon" id="trkCenter" hidden title="Witte lijn (doel) terug naar het midden van het beeld"><svg class="ic" data-i="target" aria-hidden="true"><use href="#i-target"/></svg> Doel naar midden</button>
         <button class="icon" id="trkReset" title="Kader terug naar de standaard (midden 40%)"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Kader standaard</button>
       </div>
@@ -1993,7 +1995,7 @@ async function cmd(action, args = {}, camId = ctrlCam) {
 async function loadConfig() {
   const keepCal = typeof calKeep === "function" ? calKeep() : null;   // sticks afstellen: niet terugspringen tijdens slepen
   cfg = await (await fetch("/api/config")).json();
-  if (keepCal) { cfg.pad_cal = keepCal.cal; cfg.pad_cal_set = keepCal.set; }
+  if (keepCal && padProfiles().some(p => p.id === keepCal.prof)) calPut(keepCal.cal, keepCal.set, keepCal.prof);
   cfg.preset_count ||= 12;
   if (!cfg.tile_size && store.get("ptzTile")) cfg.tile_size = +store.get("ptzTile");
   applyTile(cfg.tile_size || 170); $("#tileCount").value = cfg.preset_count;
@@ -2304,10 +2306,12 @@ $("#pSave").onclick = async () => {
   $("#dlgPreset").close(); await saveConfig();
 };
 $("#pName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#pSave").click(); });
+// 🧑 geen "weet je het zeker?" meer: meteen opslaan en het venster sluiten (op verzoek, 6 dec 2026; ongedaan maken kan 60 s via de melding)
 $("#pStore").onclick = async () => {
-  if (!(await askConfirm("Huidige camerapositie op deze preset opslaan?", { title: "Positie opslaan?", yes: "Opslaan" }))) return;
-  const r = await cmd("preset_set", { n: edit.n }, edit.camId);
-  if (r?.ok) storedToast("Positie opgeslagen", r, edit.camId, edit.n);
+  const camId = edit.camId, n = edit.n;
+  $("#pSave").click();                         // naam/kleur/focus die je net invulde niet kwijtraken
+  const r = await cmd("preset_set", { n }, camId);
+  if (r?.ok) storedToast("Positie opgeslagen", r, camId, n);
 };
 $("#pThumb").onclick = async () => {
   const r = await post("/api/thumb", { cam: edit.camId, n: edit.n });
@@ -2339,7 +2343,7 @@ $("#btnHome").onclick = () => { cmd("home"); };
 function setAF(on) { $("#afOn").classList.toggle("on", on); $("#afOff").classList.toggle("on", !on); }
 $("#afOn").onclick = async () => { if ((await cmd("autofocus", { on: true }))?.ok) setAF(true); };
 $("#afOff").onclick = async () => { if ((await cmd("autofocus", { on: false }))?.ok) setAF(false); };
-$("#afPush").onclick = () => cmd("onepush_af");
+$("#afPush").onclick = async () => { if ((await cmd("onepush_af"))?.ok) setAF(false); };   // 🧑 one-push = daarna handmatige focus
 
 // Per-apparaat-instellingen horen bij de workspace (prefix), behalve het thema.
 // De standaard-workspace gebruikt de oude sleutels, zodat bestaande instellingen blijven werken.
@@ -3551,8 +3555,30 @@ function tcPtDel(i) {
 })();
 $("#trkLogDl").onclick = trkLogDownload;
 $("#trkTuneReset").onclick = () => trkTuneSave(true);
+// 🧑 oranje lijnen gekoppeld (op verzoek, 6 dec 2026: "kader gelijk lopen dus gekoppeld"): sleep je er één, dan loopt de
+// andere even ver mee aan de andere kant van de witte lijn; de witte lijn verschuiven neemt het hele kader mee.
+// Per scherm (store trkLink), standaard aan; uit = de lijnen los zoals vroeger.
+const trkLinked = () => store.get("trkLink") !== "0";
+function trkLinkShow() {
+  const on = trkLinked(), b = $("#trkLink");
+  b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.querySelector("use").setAttribute("href", on ? "#i-link" : "#i-link-off");
+  b.querySelector("span").textContent = on ? "Lijnen gekoppeld" : "Lijnen los";
+  $("#trkHint").textContent = on ? "Klik op een persoon · sleep een oranje lijn (de andere loopt mee) · sleep de witte lijn"
+                                 : "Klik op een persoon · sleep de oranje lijnen · sleep de witte lijn";
+}
+function trkSym(x, d) { d = Math.min(Math.max(0.05, d), x, 1 - x); trkF.l = x - d; trkF.r = x + d; }
 function trkMove(k, v) {
   v = Math.max(0, Math.min(1, v)); trkDirty = true;
+  if (trkLinked()) {
+    if (k === "x") {
+      const h = Math.min(0.5, (trkF.r - trkF.l) / 2);
+      let x = Math.abs(v - 0.5) < 0.03 ? 0.5 : v;      // magnetisch midden
+      x = Math.max(h, Math.min(1 - h, x));
+      trkF.x = x; trkF.l = x - h; trkF.r = x + h;
+    } else trkSym(trkF.x, Math.abs(v - trkF.x));
+    return;
+  }
   if (k === "l") trkF.l = Math.min(v, trkF.r - 0.1);
   else if (k === "r") trkF.r = Math.max(v, trkF.l + 0.1);
   else trkF.x = Math.abs(v - 0.5) < 0.03 ? 0.5 : v;   // 🧑 magnetisch midden: dicht bij het midden = precies het midden
@@ -3582,7 +3608,19 @@ $("#trkPeople").addEventListener("click", async (e) => {
 $("#trkLook").onclick = trkLook;
 $("#trkToggle").onclick = async () => { await toggleTrack(trkCamId); setTimeout(() => $("#dlgTrack").open && trkLook(), 2500); };
 $("#trkReset").onclick = () => { trkF = { ...TRK_DEFAULT }; trkSaveFrame(); };
-$("#trkCenter").onclick = () => { trkF.x = 0.5; trkF.l = Math.min(trkF.l, 0.48); trkF.r = Math.max(trkF.r, 0.52); trkDirty = true; trkSaveFrame(); toast("Doel weer in het midden", true); };
+$("#trkCenter").onclick = () => {
+  if (trkLinked()) trkSym(0.5, (trkF.r - trkF.l) / 2);   // gekoppeld: kader schuift mee
+  else { trkF.l = Math.min(trkF.l, 0.48); trkF.r = Math.max(trkF.r, 0.52); }
+  trkF.x = 0.5; trkDirty = true; trkSaveFrame(); toast("Doel weer in het midden", true);
+};
+$("#trkLink").onclick = () => {
+  const on = !trkLinked(); store.set("trkLink", on ? "1" : "0"); trkLinkShow();
+  if (on && Math.abs((trkF.x - trkF.l) - (trkF.r - trkF.x)) > 0.005) {   // aanzetten: kader gelijk maken rond de witte lijn
+    trkSym(trkF.x, Math.max(trkF.x - trkF.l, trkF.r - trkF.x)); trkDirty = true; trkSaveFrame();
+  }
+  toast(on ? "Oranje lijnen gekoppeld: ze lopen gelijk mee" : "Oranje lijnen los", true);
+};
+trkLinkShow();
 $("#trkDone").onclick = () => $("#dlgTrack").close();
 $("#trkBoxes").addEventListener("click", (e) => { const b = e.target.closest(".pbox"); if (b) trkPick(+b.dataset.i); });
 $$("#trkEdgeL, #trkEdgeR, #trkAim").forEach(h => {
@@ -3715,6 +3753,7 @@ function renderPadProfiles() {
 function padSelectProfile(id) {
   store.set("padProfile", id); renderPadProfiles();
   if ($("#dlgMap").open) renderPadMap();
+  if ($("#dlgCal").open) { calMag = null; calRender(); }
   toast(`Knoppenprofiel: ${padProfileName()}`, true);
 }
 $$(".padprof").forEach(sel => sel.onchange = () => padSelectProfile(sel.value));
@@ -3724,7 +3763,8 @@ $("#padProfNew").onclick = async () => {
   if (padProfiles().some(p => p.name.toLowerCase() === name.toLowerCase())) return toast("Er is al een profiel met die naam");
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "profiel";
   let id = base, i = 2; while (padProfiles().some(p => p.id === id)) id = `${base}-${i++}`;
-  (cfg.pad_profiles ||= []).push({ id, name, map: JSON.parse(JSON.stringify(padMap())) });
+  (cfg.pad_profiles ||= []).push({ id, name, map: JSON.parse(JSON.stringify(padMap())),
+    cal: calCopy(), cal_set: Object.assign({}, calGet().set) });   // 🧑 sticksafstelling gaat mee in de kopie
   await saveConfig(); padSelectProfile(id);
 };
 $("#padProfRen").onclick = async () => {
@@ -3803,8 +3843,8 @@ $("#padReset").onclick = async () => {
 };
 /* ---- venster Sticks afstellen (#dlgCal) ---- */
 let calSide = "left", calSaveT = 0, calDirty = 0, calMag = null;
-const calCopy = () => JSON.parse(JSON.stringify(cfg.pad_cal || cfg.pad_cal_default || PAD_CAL_FALLBACK));
-function calKeep() { return calDirty && Date.now() - calDirty < 1500 ? { cal: JSON.parse(JSON.stringify(cfg.pad_cal)), set: Object.assign({}, cfg.pad_cal_set) } : null; }
+const calCopy = () => JSON.parse(JSON.stringify(calGet().cal || cfg.pad_cal_default || PAD_CAL_FALLBACK));
+function calKeep() { return calDirty && Date.now() - calDirty < 1500 ? { prof: padProfileId(), cal: calCopy(), set: Object.assign({}, calGet().set) } : null; }
 const calFocus = () => calSide === "right" && !pad.split;   // rechter stick = focus (tenzij Gescheiden sticks)
 function calUseText() {
   if (calSide === "left") return pad.split ? "Linker stick = pan (links/rechts), <i>Gescheiden sticks</i> staat aan."
@@ -3816,6 +3856,7 @@ function calRender() {
   const c = padCal(calSide);
   $$(".caltabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.side === calSide ? "true" : "false"));
   $("#calUse").innerHTML = calUseText();
+  $("#calProf").textContent = padProfileName();
   $("#calCopyT").textContent = `Kopieer naar ${calSide === "left" ? "rechter" : "linker"} stick`;
   $$(".calmode[data-curve]").forEach(b => { b.classList.toggle("on", b.dataset.curve === c.curve); b.setAttribute("aria-pressed", b.dataset.curve === c.curve ? "true" : "false"); });
   $("#calDzR").value = Math.round(c.dz * 100); $("#calDzV").textContent = Math.round(c.dz * 100) + "%";
@@ -3850,13 +3891,12 @@ function calGraph() {
 }
 function calSet(part, now) {   // wijziging voor de gekozen stick; opslaan na 400 ms (alle schermen krijgen hem via SSE config)
   const eff = Object.assign({}, padCal(calSide));   // wat nu geldt (ook de 18 %-standaard bij Gescheiden sticks)
-  cfg.pad_cal = calCopy();
-  cfg.pad_cal[calSide] = Object.assign(eff, part);
-  cfg.pad_cal_set = Object.assign({}, cfg.pad_cal_set, { [calSide]: true });
+  const cal = calCopy(); cal[calSide] = Object.assign(eff, part);
+  calPut(cal, Object.assign({}, calGet().set, { [calSide]: true }));
   calDirty = Date.now(); calRender();
   clearTimeout(calSaveT);
   calSaveT = setTimeout(async () => {
-    const j = await post("/api/pad/cal", { cal: { [calSide]: cfg.pad_cal[calSide] } });
+    const j = await post("/api/pad/cal", { cal: { [calSide]: calGet().cal[calSide] }, profile: padProfileId() });
     if (!j || j.ok === false) toast(j?.error || "Opslaan mislukt");
   }, now ? 0 : 400);
 }
@@ -3931,18 +3971,18 @@ $("#calCopy").onclick = async () => {
     { title: "Afstelling kopiëren", yes: "Kopiëren" })) return;
   clearTimeout(calSaveT);
   const c = JSON.parse(JSON.stringify(padCal(from)));
-  if (calDirty) await post("/api/pad/cal", { cal: { [from]: c } });   // wachtende wijziging van deze stick eerst opslaan
-  const j = await post("/api/pad/cal", { cal: { [to]: c } });
+  if (calDirty) await post("/api/pad/cal", { cal: { [from]: c }, profile: padProfileId() });   // wachtende wijziging van deze stick eerst opslaan
+  const j = await post("/api/pad/cal", { cal: { [to]: c }, profile: padProfileId() });
   if (!j || j.ok === false) return toast(j?.error || "Kopiëren mislukt");
-  cfg.pad_cal = calCopy(); cfg.pad_cal[to] = c; cfg.pad_cal_set = Object.assign({}, cfg.pad_cal_set, { [from]: true, [to]: true });
+  const cal = calCopy(); cal[to] = c; calPut(cal, Object.assign({}, calGet().set, { [from]: true, [to]: true }));
   calDirty = Date.now(); calRender();
   toast(`Afstelling gekopieerd naar de ${naam(to)} stick`, true);
 };
 $("#calReset").onclick = async () => {
-  if (!await askConfirm("Beide sticks terugzetten op de standaardafstelling? Dit geldt voor alle schermen.")) return;
+  if (!await askConfirm(`Beide sticks van knoppenprofiel "${padProfileName()}" terugzetten op de standaardafstelling? Dit geldt voor alle schermen.`)) return;
   clearTimeout(calSaveT); calDirty = 0;
-  const j = await post("/api/pad/cal", { reset: true });
-  if (j?.ok) { cfg.pad_cal = j.cal; cfg.pad_cal_set = { left: false, right: false }; calRender(); toast("Standaardafstelling teruggezet", true); } else toast(j?.error || "Mislukt");
+  const j = await post("/api/pad/cal", { reset: true, profile: padProfileId() });
+  if (j?.ok) { calPut(j.cal, { left: false, right: false }); calRender(); toast("Standaardafstelling teruggezet", true); } else toast(j?.error || "Mislukt");
 };
 // schakelknop (.padtog) in de Xbox-kaart: indigo + AAN als de optie aan staat
 function padTog(id, on) {
@@ -4095,18 +4135,30 @@ const softS = () => Math.max(0, Math.min(1, (+pad.soft || 0) / 100));
 const softExp = (s) => s <= 0.5 ? 2 + 2 * s : 3 + (s - 0.5);
 const softStep = (s, max) => s > 0 ? Math.max(1, Math.round(max / (24 * s))) : Infinity;   // s = 0: geen limiet (direct)
 
-/* ---- 🧑 Sticks afstellen (cfg.pad_cal: één afstelling voor alle schermen en knoppenprofielen, per workspace) ----
+/* ---- 🧑 Sticks afstellen (per knoppenprofiel, voor alle schermen, per workspace; zie calGet) ----
    Per stick: dz (dode zone, deel van de uitslag), max (maximaal), curve (standaard/vertraagd/direct/eigen), pts (eigen curve).
    Volgorde: dode zone → curve → zachte beweging (vorm: macht softExp/2, alleen pan/tilt) → maximaal → optrekken (padLoop).
    Curve "standaard" (UI: Geleidelijk) = het oude gedrag: pan/tilt v² (met zachte beweging v^softExp); sinds 2 dec 2026 is "direct" (lineair) de standaard. Focus is altijd lineair bij standaard/direct. */
 const PAD_CAL_FALLBACK = { left: { dz: 0.18, max: 1, curve: "direct", pts: [[0.33, 0.11], [0.67, 0.44]] },     // 🧑 standaard = Direct (2 dec 2026)
                            right: { dz: 0.35, max: 1, curve: "direct", pts: [[0.33, 0.11], [0.67, 0.44]] } };
 // 🧑 rechter stick nog niet zelf afgesteld (pad_cal_set.right false) en Gescheiden sticks aan (= tilt): standaard dode zone 18 % i.p.v. 35 %
-const padCalSplitStd = (side) => side === "right" && pad.split && !(cfg.pad_cal_set && cfg.pad_cal_set.right);
+const padCalSplitStd = (side) => side === "right" && pad.split && !calGet().set.right;
 function padCal(side) {
   const def = (cfg.pad_cal_default || PAD_CAL_FALLBACK)[side];
   if (padCalSplitStd(side)) return Object.assign({}, def, { dz: (cfg.pad_cal_default || PAD_CAL_FALLBACK).left.dz });
-  return (cfg.pad_cal && cfg.pad_cal[side]) || def;
+  const cal = calGet().cal;
+  return (cal && cal[side]) || def;
+}
+// 🧑 afstelling per knoppenprofiel (op verzoek, 6 dec 2026: "sticks instellingen koppelen aan profiel dat actief is").
+// Standaard = cfg.pad_cal; een ander profiel heeft eigen cal/cal_set, of (nog niet afgesteld) die van standaard.
+function calProf(id = padProfileId()) { return id === PAD_STD ? null : (cfg.pad_profiles || []).find(p => p.id === id) || null; }
+function calGet(id) {
+  const p = calProf(id);
+  return p && p.cal ? { cal: p.cal, set: p.cal_set || {} } : { cal: cfg.pad_cal, set: cfg.pad_cal_set || {} };
+}
+function calPut(cal, set, id) {
+  const p = calProf(id);
+  if (p) { p.cal = cal; p.cal_set = set; } else { cfg.pad_cal = cal; cfg.pad_cal_set = set; }
 }
 // vorm op v = 0…1 (na de dode zone) → 0…1
 function calShape(c, v, focus) {
@@ -4163,7 +4215,7 @@ function padAction(action, gp, mods) {
     case "cam": return selectCamByPad(cfg.cameras[+arg - 1]);
     case "home": padStopAll(); cmd("home", {}, pc); break;
     case "track": toggleTrack(pc); break;
-    case "af": cmd("onepush_af", {}, pc); if (pc === ctrlCam) setAF(true); break;
+    case "af": cmd("onepush_af", {}, pc); if (pc === ctrlCam) setAF(false); break;   // one-push zet de focus daarna vast (handmatig)
     case "fine": pad.fine = !pad.fine; toast(pad.fine ? "Fijn-modus aan" : "Fijn-modus uit", true); rumble(gp, 80, 0.4); break;
     case "pan_only": setPanOnly(!pad.panOnly, true); rumble(gp, 80, 0.4); break;
     case "split": setSplit(!pad.split, true); rumble(gp, 80, 0.4); break;
@@ -5804,7 +5856,8 @@ const TIPS = {
   focus_near: { t: "Focus dichtbij", d: "Stelt scherp op iets dichterbij zolang je de knop vasthoudt. Draait de autofocus het terug, zet dan eerst <i>AF hand</i>.", keys: ["focus_near"] },
   af_on: { t: "AF auto", d: "Autofocus aan: de camera stelt zelf steeds opnieuw scherp." },
   af_off: { t: "AF hand", d: "Handmatige focus: de scherpte blijft staan. Bijstellen met <i>Focus ver</i> en <i>Focus dichtbij</i>." },
-  af_push: { t: "One-push", d: "Stelt één keer automatisch scherp en zet daarna de focus vast (handmatig). Handig als AF blijft zoeken." },
+  trkLink: { t: "Lijnen gekoppeld", d: "Aan: sleep je één oranje lijn, dan loopt de andere even ver mee aan de andere kant van de witte lijn. Uit: elke lijn apart." },
+  af_push: { t: "One-push", d: "Stelt één keer automatisch scherp en schakelt daarna over op <i>AF handmatig</i>: de focus blijft staan. Handig als AF blijft zoeken." },
   track: { t: "Persoon volgen", d: "De camera draait automatisch mee met de spreker (alleen links/rechts; hoogte en zoom blijven staan). Handbediening, home of een preset zet volgen weer uit.", keys: ["track"] },
   spPan: { t: "Pan-snelheid", d: "Hoe snel de camera links/rechts draait met de pijlen en het toetsenbord (1–24). Geldt voor dit scherm." },
   spTilt: { t: "Tilt-snelheid", d: "Hoe snel de camera omhoog/omlaag draait met de pijlen en het toetsenbord (1–20). Geldt voor dit scherm." },
@@ -5823,7 +5876,7 @@ const TIPS = {
   padMax: { t: "Max. pan/tilt-snelheid", d: "Snelheid als je de linker stick helemaal duwt (4–24). Geldt voor dit scherm." },
   padProf: { t: "Knoppenprofiel", d: "Welke knoppenindeling deze controller op dit scherm gebruikt. Elk scherm onthoudt zijn eigen keuze." },
   padMap: { t: "Knoppenindeling", d: "Geef elke knop van de controller een eigen functie, per profiel." },
-  padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Geldt voor alle schermen en knoppenprofielen." },
+  padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Hoort bij het actieve knoppenprofiel en geldt op alle schermen." },
   faceSeen: { t: "Gezicht herkend", d: "De app ziet het gezicht van de gekozen persoon en weet zeker dat hij de goede volgt. Het gezicht wordt alleen gebruikt zolang je volgt en nergens opgeslagen." },
   faceCloth: { t: "Op kleding", d: "Het gezicht is nu niet te zien of te klein (te ver weg, omgedraaid). De camera houdt de persoon vast aan zijn kleding en plek, tot het gezicht weer herkend wordt." },
   tcStd: { t: "Normaal", d: "Aanbevolen. Hoe verder van de witte lijn, hoe harder de camera hem terughaalt." },
@@ -5878,7 +5931,7 @@ const TOUR_STEPS = [
       <p>Na het oproepen staat er <b>ONDERWEG…</b> op de tegel tot de camera stilstaat. Dan kun je veilig op de mixer overschakelen.</p>
       <p class="muted">Presets 90–99 zijn van de camera zelf (o.a. 95 = OSD-menu) en worden overgeslagen.</p>` },
   { target: ["#presetArea .tile .edit", "#presetArea"], title: "Preset bewerken", text: () => `<p>Het potlood (of rechtsklik op een tegel) opent het presetvenster:</p>
-      <ul><li>naam en <b>kleur</b> geven (een gekleurde streep bovenop de tegel, bijv. per soort shot)</li><li>de huidige camerapositie hier opslaan</li><li>thumbnail vernieuwen</li>
+      <ul><li>naam en <b>kleur</b> geven (een gekleurde streep bovenop de tegel, bijv. per soort shot)</li><li>de huidige camerapositie hier opslaan (meteen, zonder vraag; het venster gaat dicht en via de melding kun je het ongedaan maken)</li><li>thumbnail vernieuwen</li>
       <li>${ic("track")} <i>na oproepen automatisch volgen</i></li><li><b>Focus bij oproepen</b>: standaard zet de app autofocus of handmatige focus terug zoals die stond toen je de preset opsloeg; of kies <i>altijd autofocus</i>, <i>handmatig</i> of <i>niet aanpassen</i></li><li>naam en foto wissen</li></ul>` },
   { target: ["#btnStore"], title: "Preset opslaan", text: () => `<p>Zet de camera goed, klik op <b>＋ Preset opslaan</b> en tik op de tegel waar de positie moet komen. Er wordt meteen een foto gemaakt voor de tegel.</p>
       <p>Met de Xbox-controller: <b>Menu</b>-knop vasthouden en een presetknop indrukken.</p>
@@ -5902,7 +5955,7 @@ const TOUR_STEPS = [
       <p>Handbediening, home, stop of een andere preset zet volgen weer uit. Toets: <kbd>T</kbd>.</p>` },
   { target: ["#presetArea .facebtn"], title: ic("image") + " Kader en persoon kiezen", text: () => `<p>Ga met de muis over <b>Wie volgen?</b> en klik onderin op <b>Kader…</b> (op een tablet: tik op <b>Wie volgen?</b>). Dan opent <b>Volgen instellen</b>: links één foto van de camera, rechts drie stappen. Bovenaan kies je de camera en zet je volgen <b>aan</b> of <b>stop</b> je het.</p>
       <ul><li><b>1. Wie volgen?</b> Klik op een persoon in de foto, of kies <i>Automatisch</i>.</li>
-      <li><b>2. Waar in beeld?</b> Sleep de oranje lijnen (het kader) en de witte lijn (waar hij komt te staan).</li>
+      <li><b>2. Waar in beeld?</b> Sleep de oranje lijnen (het kader) en de witte lijn (waar hij komt te staan). Met <b>Lijnen gekoppeld</b> loopt de andere oranje lijn vanzelf even ver mee.</li>
       <li><b>3. Hoe volgen?</b> <i>Rustig</i>, <i>Normaal</i> of <i>Strak</i>.</li>
       <li>Onder de foto: <b>hoe ver de camera mag draaien</b>. Onder <b>Geavanceerd</b>: de grafiek, snelheden, meetlog en <b>kopiëren naar andere camera's</b>.</li></ul>` },
   { target: ["#padCard"], small: ["#padBar"], title: ic("gamepad") + " Xbox-controller", text: () => `<p>Verbind een Xbox-controller via Bluetooth of USB en druk op een knop. Standaard:</p>
@@ -5911,7 +5964,7 @@ const TOUR_STEPS = [
       <p>Verbonden = groen <b>● Verbonden</b> in de titel. Per apparaat: <b>Zachte beweging</b> (schuif), <b>Gescheiden sticks</b>, <b>Pan only</b>, <b>Tilt omkeren</b> (indigo = aan) en de max. snelheid.</p>` },
   { target: ["#padSplit"], title: ic("sticks") + " Gescheiden sticks", text: () => `<p>Met <b>Gescheiden sticks</b> (indigo = aan) draait de <b>linker stick alleen links/rechts</b> en de <b>rechter stick alleen omhoog/omlaag</b>, zoals bij veel camera- en droneregelaars. Focus zit dan niet meer op de rechter stick.</p><p>Zolang dit aan staat is <i>Pan only</i> uitgeschakeld; <i>Tilt omkeren</i> werkt dan op de rechter stick. Standaard uit, geldt voor dit scherm. Ook op een controllerknop te zetten (<i>Gescheiden sticks aan/uit</i>).</p>` },
   { target: ["#padPanOnly"], title: ic("width") + " Pan only", text: () => `<p>Klik om <b>Pan only</b> aan of uit te zetten; aan = knop indigo met <b>AAN</b>. De linker stick draait de camera dan alleen <b>links en rechts</b>, voor <b>alle camera's</b>; per ongeluk omhoog of omlaag duwen verandert de hoogte niet. Geldt voor dit scherm. Je kunt het ook op een controllerknop zetten (<i>Pan only aan/uit</i> in de knoppenindeling).</p>` },
-  { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Met <b>Kopieer naar … stick</b> zet je dezelfde afstelling op de andere stick; dat hoeft niet, elke stick mag anders. Eén afstelling voor alle schermen en knoppenprofielen. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
+  { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Met <b>Kopieer naar … stick</b> zet je dezelfde afstelling op de andere stick; dat hoeft niet, elke stick mag anders. De afstelling hoort bij het <b>actieve knoppenprofiel</b>: wissel je van profiel, dan wisselen de sticks mee. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
   { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b>. Bij het opstarten staat <b>Automatisch</b> aan: de bediening volgt dan de camera van de Xbox-controller. Wisselt de controller mee, dan schakelt hij naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken of <b>Automatisch</b> = weer automatisch. Geldt voor dit scherm.</p>` },
   { target: ["#padCamBox"], title: ic("gamepad") + " Welke camera bestuurt de controller?", text: () => `<p>Bij <b>Bestuurt</b> staat een knop per camera: <b>Cam 1</b>, <b>Cam 2</b>, … Tik je erop, dan blijft de Xbox-controller op die camera (indigo), ook als je op het scherm een andere camera, tegel of tabblad aanklikt. Nog een keer tikken = weer los: staat er geen knop aan, dan volgt de controller de camera die je op het scherm kiest.</p><p>Met D-pad ←/→ wissel je in de vaste stand alleen de controllercamera. Geldt voor dit scherm.</p>` },
   { target: ["#padProfCard"], parent: "label", title: "Knoppenprofiel", text: () => `<p>Iedereen kan een eigen knoppenindeling hebben. Kies hier welk <b>profiel</b> deze controller op dit scherm gebruikt; elk scherm onthoudt zijn eigen keuze.</p>` },
