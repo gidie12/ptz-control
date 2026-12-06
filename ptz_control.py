@@ -359,6 +359,8 @@ def describe_request(path, body, code, resp):
     elif path == "/api/pad/cal":
         msg = ("Xbox: sticks standaard afgesteld" if body.get("reset") else "Xbox: sticks afgesteld") if ok \
             else "Xbox: sticks afstellen"
+        if body.get("profile") and body.get("profile") != "standaard":
+            msg += f" (profiel {str(body.get('profile'))[:40]})"
     elif path == "/api/thumb":
         msg = f"Foto van preset {body.get('n')} " + ("verwijderd" if body.get("delete") else "vernieuwd")
     elif path == "/api/config":
@@ -555,6 +557,9 @@ def visca_command(cam, action, a):
     elif action == "autofocus":
         cmd = "81 01 04 38 02 FF" if a.get("on") else "81 01 04 38 03 FF"
     elif action == "onepush_af":
+        # 🧑 one-push = daarna handmatige focus (op verzoek, 6 dec 2026): eerst AF uit, dan één keer scherpstellen;
+        # de focus blijft daarna staan (one-push werkt bij Sony/PTZOptics ook alleen in handmatige stand)
+        visca_send(cam, "81 01 04 38 03 FF")
         cmd = "81 01 04 18 01 FF"
     else:
         raise ValueError(f"onbekende actie: {action}")
@@ -1472,7 +1477,9 @@ def track_pick(cam, i=None, auto=False):
 
 
 # ---------------------------------------------------------------- Xbox: sticks afstellen
-# 🧑 Eén afstelling voor alle schermen en knoppenprofielen (per workspace, in back-ups): cfg.pad_cal.
+# Afstelling voor alle schermen (per workspace, in back-ups): cfg.pad_cal = profiel "standaard".
+# 🧑 Per knoppenprofiel (op verzoek, 6 dec 2026: "sticks instellingen koppelen aan profiel dat actief is"): een ander profiel
+# heeft eigen "cal" in cfg.pad_profiles[i]; zonder "cal" gebruikt het die van standaard (bestaande profielen blijven gelijk).
 # Per stick: dz = dode zone (0–0,4 van de uitslag), max = maximaal (0,5–1), curve = standaard|vertraagd|direct|eigen,
 # pts = twee punten [[x, y], [x, y]] (0–1) van de eigen curve. Alleen via POST /api/pad/cal; /api/config behoudt hem.
 PAD_CURVES = ("standaard", "vertraagd", "direct", "eigen")
@@ -1514,13 +1521,28 @@ def norm_pad_cal(cal):
     return out
 
 
-def set_pad_cal(cal, reset=False):
+def _cal_holder(cfg, profile):
+    """(dict, sleutel) waar de afstelling van dit knoppenprofiel staat."""
+    if not profile or profile == "standaard":
+        return cfg, "pad_cal"
+    for p in cfg.get("pad_profiles") or []:
+        if isinstance(p, dict) and p.get("id") == profile:
+            return p, "cal"
+    raise ValueError("Knoppenprofiel niet gevonden")
+
+
+def set_pad_cal(cal, reset=False, profile=None):
     with LOCK:
         cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+        holder, key = _cal_holder(cfg, profile)
         if reset:
-            cfg.pop("pad_cal", None)
+            if key == "pad_cal":
+                cfg.pop("pad_cal", None)
+            else:
+                holder["cal"] = {}             # eigen afstelling = fabrieksstandaard
         else:
-            stored = cfg.get("pad_cal") if isinstance(cfg.get("pad_cal"), dict) else {}
+            src = holder.get(key) if key in holder else cfg.get("pad_cal")   # profiel zonder eigen: begint bij standaard
+            stored = src if isinstance(src, dict) else {}
             cur = norm_pad_cal(stored)
             new = cal if isinstance(cal, dict) else {}
             sides = [k for k in PAD_CAL_DEFAULT if k in stored]
@@ -1532,10 +1554,10 @@ def set_pad_cal(cal, reset=False):
             cur = norm_pad_cal(cur)
             # 🧑 alleen sticks die echt zijn afgesteld opslaan: een ontbrekende stick = standaard
             # (rechter stick als tilt bij Gescheiden sticks dan 18 % dode zone i.p.v. 35 %, zie index.html padCal)
-            cfg["pad_cal"] = {k: cur[k] for k in PAD_CAL_DEFAULT if k in sides}
+            holder[key] = {k: cur[k] for k in PAD_CAL_DEFAULT if k in sides}
         _write(cfg)
     broadcast({"type": "config"})
-    return norm_pad_cal(cfg.get("pad_cal"))
+    return norm_pad_cal(holder.get(key))
 
 
 def set_track_frame(cam_id, frame):
@@ -2351,6 +2373,10 @@ class Handler(BaseHTTPRequestHandler):
             cfg["pad_cal_set"] = {k: k in stored_cal for k in PAD_CAL_DEFAULT}   # welke stick is zelf afgesteld
             cfg["pad_cal"] = norm_pad_cal(stored_cal)   # altijd volledig (ontbreekt = standaard)
             cfg["pad_cal_default"] = norm_pad_cal(None)
+            for prof in cfg.get("pad_profiles") or []:   # eigen afstelling van een knoppenprofiel: zelfde vorm
+                if isinstance(prof, dict) and isinstance(prof.get("cal"), dict):
+                    prof["cal_set"] = {k: k in prof["cal"] for k in PAD_CAL_DEFAULT}
+                    prof["cal"] = norm_pad_cal(prof["cal"])
             if cfg.get("liederen"):           # zonder token (de UI gebruikt /api/liederen; POST /api/config behoudt hem)
                 cfg["liederen"] = _liederen.public_cfg(cfg["liederen"])
             return self._send(200, cfg)
@@ -2631,6 +2657,21 @@ class Handler(BaseHTTPRequestHandler):
             body.pop("pad_cal", None)
             if old_cfg.get("pad_cal"):
                 body["pad_cal"] = old_cfg["pad_cal"]
+            # afstelling per knoppenprofiel: bestaand profiel houdt wat de server heeft; een nieuw profiel (kopie) mag
+            # zijn afstelling meesturen (alleen de sticks uit cal_set)
+            old_cal = {p.get("id"): p.get("cal") for p in old_cfg.get("pad_profiles") or [] if isinstance(p, dict)}
+            for prof in body.get("pad_profiles") or []:
+                if not isinstance(prof, dict):
+                    continue
+                cset = prof.pop("cal_set", None)
+                if prof.get("id") in old_cal:
+                    if isinstance(old_cal[prof["id"]], dict):
+                        prof["cal"] = old_cal[prof["id"]]
+                    else:
+                        prof.pop("cal", None)
+                elif isinstance(prof.get("cal"), dict):
+                    full = norm_pad_cal(prof["cal"])
+                    prof["cal"] = {k: full[k] for k in PAD_CAL_DEFAULT if isinstance(cset, dict) and cset.get(k)}
             existing = {c["id"]: c for c in old_cfg.get("cameras", [])}
             for cam in body["cameras"]:
                 cam.pop("thumbs", None)
@@ -2807,7 +2848,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/pad/cal":       # 🧑 sticks afstellen (alle schermen, per workspace)
             try:
-                return self._send(200, {"ok": True, "cal": set_pad_cal(body.get("cal"), bool(body.get("reset")))})
+                return self._send(200, {"ok": True, "cal": set_pad_cal(body.get("cal"), bool(body.get("reset")), body.get("profile"))})
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"ok": False, "error": str(e)})
 
