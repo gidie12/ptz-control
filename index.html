@@ -1507,7 +1507,7 @@
   </div>
   <label class="sl calsl" data-tipk="calDz">Dode zone <input type="range" id="calDzR" min="0" max="40" step="1"><span id="calDzV"></span></label>
   <label class="sl calsl" data-tipk="calMax">Maximaal <input type="range" id="calMaxR" min="50" max="100" step="5"><span id="calMaxV"></span></label>
-  <div class="actions"><button class="icon" id="calReset">Standaard terugzetten</button><button class="primary" id="calClose">Sluiten</button></div>
+  <div class="actions"><button class="icon" id="calCopy"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg> <span id="calCopyT">Kopieer naar rechter stick</span></button><button class="icon" id="calReset">Standaard terugzetten</button><button class="primary" id="calClose">Sluiten</button></div>
 </dialog>
 
 <dialog id="dlgBackup">
@@ -3816,6 +3816,7 @@ function calRender() {
   const c = padCal(calSide);
   $$(".caltabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.side === calSide ? "true" : "false"));
   $("#calUse").innerHTML = calUseText();
+  $("#calCopyT").textContent = `Kopieer naar ${calSide === "left" ? "rechter" : "linker"} stick`;
   $$(".calmode[data-curve]").forEach(b => { b.classList.toggle("on", b.dataset.curve === c.curve); b.setAttribute("aria-pressed", b.dataset.curve === c.curve ? "true" : "false"); });
   $("#calDzR").value = Math.round(c.dz * 100); $("#calDzV").textContent = Math.round(c.dz * 100) + "%";
   $("#calMaxR").value = Math.round(c.max * 100); $("#calMaxV").textContent = Math.round(c.max * 100) + "%";
@@ -3923,6 +3924,20 @@ $(".caltabs").addEventListener("keydown", (e) => {   // tabs: pijltjes links/rec
 $$(".calmode[data-curve]").forEach(b => b.onclick = () => calSet({ curve: b.dataset.curve }));
 $("#calDzR").oninput = () => calSet({ dz: +$("#calDzR").value / 100 });
 $("#calMaxR").oninput = () => calSet({ max: +$("#calMaxR").value / 100 });
+// 🧑 kopieer de afstelling van de gekozen stick naar de andere (op verzoek, 6 dec 2026: "zodat je ze zelfde kan maken maar hoeft dus niet")
+$("#calCopy").onclick = async () => {
+  const from = calSide, to = from === "left" ? "right" : "left", naam = (s) => s === "left" ? "linker" : "rechter";
+  if (!await askConfirm(`Dode zone, maximum en curve van de ${naam(from)} stick ook op de ${naam(to)} stick zetten? De huidige afstelling van de ${naam(to)} stick vervalt. Dit geldt voor alle schermen.`,
+    { title: "Afstelling kopiëren", yes: "Kopiëren" })) return;
+  clearTimeout(calSaveT);
+  const c = JSON.parse(JSON.stringify(padCal(from)));
+  if (calDirty) await post("/api/pad/cal", { cal: { [from]: c } });   // wachtende wijziging van deze stick eerst opslaan
+  const j = await post("/api/pad/cal", { cal: { [to]: c } });
+  if (!j || j.ok === false) return toast(j?.error || "Kopiëren mislukt");
+  cfg.pad_cal = calCopy(); cfg.pad_cal[to] = c; cfg.pad_cal_set = Object.assign({}, cfg.pad_cal_set, { [from]: true, [to]: true });
+  calDirty = Date.now(); calRender();
+  toast(`Afstelling gekopieerd naar de ${naam(to)} stick`, true);
+};
 $("#calReset").onclick = async () => {
   if (!await askConfirm("Beide sticks terugzetten op de standaardafstelling? Dit geldt voor alle schermen.")) return;
   clearTimeout(calSaveT); calDirty = 0;
@@ -5896,7 +5911,7 @@ const TOUR_STEPS = [
       <p>Verbonden = groen <b>● Verbonden</b> in de titel. Per apparaat: <b>Zachte beweging</b> (schuif), <b>Gescheiden sticks</b>, <b>Pan only</b>, <b>Tilt omkeren</b> (indigo = aan) en de max. snelheid.</p>` },
   { target: ["#padSplit"], title: ic("sticks") + " Gescheiden sticks", text: () => `<p>Met <b>Gescheiden sticks</b> (indigo = aan) draait de <b>linker stick alleen links/rechts</b> en de <b>rechter stick alleen omhoog/omlaag</b>, zoals bij veel camera- en droneregelaars. Focus zit dan niet meer op de rechter stick.</p><p>Zolang dit aan staat is <i>Pan only</i> uitgeschakeld; <i>Tilt omkeren</i> werkt dan op de rechter stick. Standaard uit, geldt voor dit scherm. Ook op een controllerknop te zetten (<i>Gescheiden sticks aan/uit</i>).</p>` },
   { target: ["#padPanOnly"], title: ic("width") + " Pan only", text: () => `<p>Klik om <b>Pan only</b> aan of uit te zetten; aan = knop indigo met <b>AAN</b>. De linker stick draait de camera dan alleen <b>links en rechts</b>, voor <b>alle camera's</b>; per ongeluk omhoog of omlaag duwen verandert de hoogte niet. Geldt voor dit scherm. Je kunt het ook op een controllerknop zetten (<i>Pan only aan/uit</i> in de knoppenindeling).</p>` },
-  { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Eén afstelling voor alle schermen en knoppenprofielen. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
+  { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Met <b>Kopieer naar … stick</b> zet je dezelfde afstelling op de andere stick; dat hoeft niet, elke stick mag anders. Eén afstelling voor alle schermen en knoppenprofielen. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
   { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b>. Bij het opstarten staat <b>Automatisch</b> aan: de bediening volgt dan de camera van de Xbox-controller. Wisselt de controller mee, dan schakelt hij naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken of <b>Automatisch</b> = weer automatisch. Geldt voor dit scherm.</p>` },
   { target: ["#padCamBox"], title: ic("gamepad") + " Welke camera bestuurt de controller?", text: () => `<p>Bij <b>Bestuurt</b> staat een knop per camera: <b>Cam 1</b>, <b>Cam 2</b>, … Tik je erop, dan blijft de Xbox-controller op die camera (indigo), ook als je op het scherm een andere camera, tegel of tabblad aanklikt. Nog een keer tikken = weer los: staat er geen knop aan, dan volgt de controller de camera die je op het scherm kiest.</p><p>Met D-pad ←/→ wissel je in de vaste stand alleen de controllercamera. Geldt voor dit scherm.</p>` },
   { target: ["#padProfCard"], parent: "label", title: "Knoppenprofiel", text: () => `<p>Iedereen kan een eigen knoppenindeling hebben. Kies hier welk <b>profiel</b> deze controller op dit scherm gebruikt; elk scherm onthoudt zijn eigen keuze.</p>` },
