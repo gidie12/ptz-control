@@ -1131,8 +1131,9 @@
   .pav.xl { width: 72px; height: 72px; font-size: 25px; }
   .pav.pnew { background: var(--panel2); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line); }
   .pav.pnew .ic { width: 24px; height: 24px; }
-  #btnProf { padding-left: 5px; gap: 7px; }
-  #btnProf .hl { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 🧑 klein (7 dec 2026: "niet onnodige ruimte"): alleen de avatar; naam in tooltip en aria-label */
+  #btnProf { padding: 0; width: 34px; height: 34px; justify-content: center; border-radius: 999px; }
+  #btnProf .pav { width: 26px; height: 26px; font-size: 10.5px; }
   #profMenu { min-width: 240px; }
   #profMenu .mi .pav { margin-right: 2px; }
   #profMenu .mi .chk { margin-left: auto; color: var(--ok); font-weight: 600; }
@@ -1166,7 +1167,6 @@
   .peinfo { background: var(--panel2); border-radius: 9px; padding: 10px 12px; font-size: 13px; }
   .peinfo ul { margin: 6px 0 6px; padding-left: 18px; }
   body.viewonly #profWrap { display: none; }
-  @media (max-width: 560px) { #btnProf { padding: 0 5px; } #btnProf .caret { display: none; } }
   @media (max-width: 420px) { #btnPad .caret { display: none; } }
 </style>
 </head>
@@ -1466,7 +1466,7 @@
   <p class="small muted" style="margin-top:-4px">Je eigen instellingen worden geladen: knoppen, sticks, snelheden en weergave.</p>
   <div class="ppgrid" id="ppGrid" role="group" aria-label="Profielen"></div>
   <label class="chk ppskip"><input type="checkbox" id="ppSkip"> Niet meer vragen op dit scherm</label>
-  <p class="small muted" style="margin:2px 0 0">Wisselen kan altijd met je naam rechtsboven.</p>
+  <p class="small muted" style="margin:2px 0 0">Wisselen kan altijd met je avatar rechtsboven.</p>
   <div class="actions"><span></span><button class="primary" id="ppGo">Doorgaan</button></div>
 </dialog>
 
@@ -6008,7 +6008,7 @@ const TIPS = {
   padPanOnly: { t: "Pan only", d: "De linker stick draait alleen links/rechts; omhoog/omlaag doet niets. Geldt voor alle camera's op dit scherm. Niet beschikbaar zolang <i>Gescheiden sticks</i> aan staat." },
   padInvY: { t: "Tilt omkeren", d: "Stick omhoog = camera omlaag (met <i>Gescheiden sticks</i>: de rechter stick). Niet beschikbaar zolang <i>Pan only</i> aan staat." },
   padMax: { t: "Max. pan/tilt-snelheid", d: "Snelheid als je de linker stick helemaal duwt (4–24). Geldt voor dit scherm." },
-  padProf: { t: "Profiel", d: "Welk gebruikersprofiel dit scherm gebruikt: knoppenindeling, sticks, snelheden en weergave horen erbij. Hetzelfde als de naam rechtsboven." },
+  padProf: { t: "Profiel", d: "Welk gebruikersprofiel dit scherm gebruikt: knoppenindeling, sticks, snelheden en weergave horen erbij. Hetzelfde als de avatar rechtsboven." },
   profBtn: { t: "Profiel", d: "Wie bedient er? Kies je profiel; je knoppen, sticks, snelheden, tegelgrootte, labels en thema horen erbij. Hier maak je ook een nieuw profiel." },
   padMap: { t: "Knoppenindeling", d: "Geef elke knop van de controller een eigen functie, per profiel." },
   padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Hoort bij het actieve profiel en geldt op alle schermen." },
@@ -6281,7 +6281,8 @@ function profApply(force) {   // instellingen van het gekozen profiel op dit sch
 }
 function profRender() {
   const cur = padProfiles().find(p => p.id === padProfileId()) || padProfiles()[0];
-  $("#btnProf").innerHTML = profAvatar(cur, "sm") + `<span class="hl">${esc(cur.name)}</span>` + ic("chevron-down", "caret");
+  $("#btnProf").innerHTML = profAvatar(cur, "sm");
+  $("#btnProf").dataset.tip = `Nu: <b>${esc(cur.name)}</b>. Klik om van profiel te wisselen, een nieuw profiel te maken of de vraag bij het opstarten aan of uit te zetten.`;
   $("#btnProf").setAttribute("aria-label", `Profiel: ${cur.name} (wisselen)`);
   if (!$("#profMenu").hidden) profMenuRender();
 }
