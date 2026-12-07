@@ -361,6 +361,8 @@ def describe_request(path, body, code, resp):
             else "Xbox: sticks afstellen"
         if body.get("profile") and body.get("profile") != "standaard":
             msg += f" (profiel {str(body.get('profile'))[:40]})"
+    elif path == "/api/profile/prefs":
+        msg = f"Profiel {str((resp or {}).get('name') or body.get('profile') or '')[:40]}: instellingen aangepast"
     elif path == "/api/thumb":
         msg = f"Foto van preset {body.get('n')} " + ("verwijderd" if body.get("delete") else "vernieuwd")
     elif path == "/api/config":
@@ -1531,6 +1533,59 @@ def _cal_holder(cfg, profile):
     raise ValueError("Knoppenprofiel niet gevonden")
 
 
+# ---------------------------------------------------------------- Gebruikersprofielen
+# 🧑 Op verzoek (7 dec 2026): bij het opstarten een gebruikersprofiel kiezen; de knoppenprofielen zijn de gebruikersprofielen
+# (zelfde id's en namen, dus bestaande profielen gaan vanzelf mee). Per profiel: kleur (cfg.pad_std_color / prof["color"],
+# gewoon via /api/config) en persoonlijke instellingen (cfg.pad_std_prefs / prof["prefs"]: snelheden, acceleratie,
+# Xbox-opties, tegelgrootte, labels, thema). Prefs alleen via POST /api/profile/prefs; /api/config behoudt ze.
+PROFILE_COLORS = ("indigo", "teal", "koraal", "roze", "amber", "groen", "blauw", "leisteen")
+PROFILE_PREF_KEYS = ("ptz#spPan", "ptz#spTilt", "ptz#spZoom", "ptz#spFocus", "ptzAccel", "ptzAccBrake", "padSoftLevel",
+                     "padInvY", "padPanOnly", "padSplit", "padMax", "tileLabels", "theme", "ptzTile")
+
+
+def norm_prefs(prefs):
+    """Alleen bekende sleutels, korte tekstwaarden (zoals ze in localStorage staan)."""
+    out = {}
+    if isinstance(prefs, dict):
+        for k in PROFILE_PREF_KEYS:
+            v = prefs.get(k)
+            if v is None or isinstance(v, (dict, list)):
+                continue
+            v = str(v).strip()[:12]
+            if v and re.fullmatch(r"[A-Za-z0-9.\-]+", v):
+                out[k] = v
+    return out
+
+
+def _prefs_holder(cfg, profile):
+    """(dict, sleutel) waar de instellingen van dit profiel staan."""
+    if not profile or profile == "standaard":
+        return cfg, "pad_std_prefs"
+    for p in cfg.get("pad_profiles") or []:
+        if isinstance(p, dict) and p.get("id") == profile:
+            return p, "prefs"
+    raise ValueError("Profiel niet gevonden")
+
+
+def set_profile_prefs(profile, prefs):
+    """Samenvoegen: waarde null = weg (standaard)."""
+    with LOCK:
+        cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+        holder, key = _prefs_holder(cfg, profile)
+        cur = dict(holder.get(key) or {}) if isinstance(holder.get(key), dict) else {}
+        for k, v in (prefs if isinstance(prefs, dict) else {}).items():
+            if k not in PROFILE_PREF_KEYS:
+                continue
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+        holder[key] = norm_prefs(cur)
+        _write(cfg)
+    broadcast({"type": "config"})
+    return holder[key]
+
+
 def set_pad_cal(cal, reset=False, profile=None):
     with LOCK:
         cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
@@ -2672,6 +2727,26 @@ class Handler(BaseHTTPRequestHandler):
                 elif isinstance(prof.get("cal"), dict):
                     full = norm_pad_cal(prof["cal"])
                     prof["cal"] = {k: full[k] for k in PAD_CAL_DEFAULT if isinstance(cset, dict) and cset.get(k)}
+            # persoonlijke instellingen per profiel: alleen via /api/profile/prefs (verouderd scherm wist niets);
+            # een nieuw profiel mag zijn beginwaarden meesturen
+            body.pop("pad_std_prefs", None)
+            if isinstance(old_cfg.get("pad_std_prefs"), dict):
+                body["pad_std_prefs"] = old_cfg["pad_std_prefs"]
+            old_prefs = {p.get("id"): p.get("prefs") for p in old_cfg.get("pad_profiles") or [] if isinstance(p, dict)}
+            for prof in body.get("pad_profiles") or []:
+                if not isinstance(prof, dict):
+                    continue
+                if prof.get("id") in old_prefs:
+                    if isinstance(old_prefs[prof["id"]], dict):
+                        prof["prefs"] = old_prefs[prof["id"]]
+                    else:
+                        prof.pop("prefs", None)
+                elif "prefs" in prof:
+                    prof["prefs"] = norm_prefs(prof["prefs"])
+                if prof.get("color") not in PROFILE_COLORS:
+                    prof.pop("color", None)
+            if body.get("pad_std_color") not in PROFILE_COLORS:
+                body.pop("pad_std_color", None)
             existing = {c["id"]: c for c in old_cfg.get("cameras", [])}
             for cam in body["cameras"]:
                 cam.pop("thumbs", None)
@@ -2849,6 +2924,17 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/pad/cal":       # 🧑 sticks afstellen (alle schermen, per workspace)
             try:
                 return self._send(200, {"ok": True, "cal": set_pad_cal(body.get("cal"), bool(body.get("reset")), body.get("profile"))})
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"ok": False, "error": str(e)})
+
+        if u.path == "/api/profile/prefs":   # 🧑 persoonlijke instellingen van een gebruikersprofiel
+            try:
+                prof = body.get("profile") or "standaard"
+                prefs = set_profile_prefs(prof, body.get("prefs"))
+                c = load_config()
+                name = c.get("pad_std_name") or "Standaard" if prof == "standaard" else \
+                    next((p.get("name") for p in c.get("pad_profiles") or [] if isinstance(p, dict) and p.get("id") == prof), prof)
+                return self._send(200, {"ok": True, "prefs": prefs, "name": name})
             except Exception as e:  # noqa: BLE001
                 return self._send(400, {"ok": False, "error": str(e)})
 

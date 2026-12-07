@@ -11,7 +11,7 @@
 <script>
   // thema vóór het tekenen zetten (geen witte/zwarte flits)
   (function () {
-    var t = "auto"; try { t = localStorage.getItem("theme") || "auto"; } catch (e) {}
+    var t = "auto"; try { t = localStorage.getItem("themeNow") || localStorage.getItem("theme") || "auto"; } catch (e) {}
     if (t === "auto") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
     document.documentElement.dataset.theme = t;
   })();
@@ -36,6 +36,8 @@
     --tiptxt: #ffffff; --tipmuted: rgba(255,255,255,.78); --tipkbd: rgba(255,255,255,.14); --tipline: rgba(255,255,255,.16);
     --editbg: rgba(22,26,43,.85); --editfg: #e6e9f2; --editline: #2a3048;
     --mixoff: #2a3048; --mixgreen: #22c55e; --mixred: #ef4444; --mixtxt: #ffffff; --logbg: #0f1220;
+    --av-indigo: #6366f1; --av-teal: #14b8a6; --av-koraal: #f97362; --av-roze: #ec4899; --av-amber: #f59e0b; --av-groen: #22c55e; --av-blauw: #3b82f6; --av-leisteen: #64748b;
+    --av-indigo-t: #fff; --av-teal-t: #fff; --av-koraal-t: #fff; --av-roze-t: #fff; --av-amber-t: #1c1206; --av-groen-t: #052e16; --av-blauw-t: #fff; --av-leisteen-t: #fff;
     --pc-rood: #ef4444; --pc-oranje: #f97316; --pc-geel: #eab308; --pc-groen: #22c55e; --pc-blauw: #6366f1; --pc-paars: #a855f7;
     --trkshade: rgba(5,6,12,.55); --trkline: #f59e0b; --trkaim: #ffffff; --trkoff: #38bdf8; --trkbox: rgba(255,255,255,.85); --trkhit: #22c55e; --trktxt: #0b0d18;
   }
@@ -54,6 +56,8 @@
     --tiptxt: #ffffff; --tipmuted: rgba(255,255,255,.78); --tipkbd: rgba(255,255,255,.14); --tipline: rgba(255,255,255,.16);
     --editbg: rgba(255,255,255,.9); --editfg: #1c2333; --editline: #e3e7ef;
     --mixoff: #e3e7ef; --mixgreen: #16a34a; --mixred: #dc2626; --mixtxt: #ffffff; --logbg: #f7f8fc;
+    --av-indigo: #4f46e5; --av-teal: #0d9488; --av-koraal: #e2553f; --av-roze: #db2777; --av-amber: #f59e0b; --av-groen: #16a34a; --av-blauw: #2563eb; --av-leisteen: #64748b;
+    --av-indigo-t: #fff; --av-teal-t: #fff; --av-koraal-t: #fff; --av-roze-t: #fff; --av-amber-t: #1c1206; --av-groen-t: #fff; --av-blauw-t: #fff; --av-leisteen-t: #fff;
     --pc-rood: #dc2626; --pc-oranje: #ea580c; --pc-geel: #d97706; --pc-groen: #16a34a; --pc-blauw: #4f46e5; --pc-paars: #9333ea;
     --trkshade: rgba(15,18,33,.5); --trkline: #f59e0b; --trkaim: #ffffff; --trkoff: #38bdf8; --trkbox: rgba(255,255,255,.9); --trkhit: #22c55e; --trktxt: #0b0d18;
   }
@@ -1067,7 +1071,7 @@
   .ic:is([data-i="sliders"], [data-i="music"]) { --tile: #db2777; }
   .ic:is([data-i="flask"], [data-i="cone"], [data-i="stop"]) { --tile: #ea580c; }
   .ic:is([data-i="list"], [data-i="zap"], [data-i="sun"], [data-i="thumbtack"]) { --tile: #d97706; }
-  .ic:is([data-i="lock"], [data-i="unlock"], [data-i="volume"]) { --tile: #059669; }
+  .ic:is([data-i="lock"], [data-i="unlock"], [data-i="volume"], [data-i="user"]) { --tile: #059669; }
   .ic:is([data-i="cap"], [data-i="moon"], [data-i="help"]) { --tile: #7c3aed; }
   .ic:is([data-i="refresh"]) { --tile: #0d9488; }
   .ic:is([data-i="power"], [data-i="tv"], [data-i="alert"]) { --tile: #dc2626; }
@@ -1117,6 +1121,53 @@
   #tileSizeV { min-width: 46px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   #presetSearch { padding-left: 30px; background-repeat: no-repeat; background-position: 9px 50%; background-size: 15px;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E"); }
+
+  /* 🧑 Gebruikersprofielen (7 dec 2026): avatar met initialen in de profielkleur (--av-<kleur>, beide :root-blokken) */
+  .pav { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 999px; background: var(--pa); color: var(--pat, #fff);
+    font-weight: 600; letter-spacing: .02em; width: 26px; height: 26px; font-size: 11px; line-height: 1; }
+  .pav.xs { width: 22px; height: 22px; font-size: 10px; }
+  .pav.sm { width: 24px; height: 24px; font-size: 10.5px; }
+  .pav.lg { width: 58px; height: 58px; font-size: 20px; }
+  .pav.xl { width: 72px; height: 72px; font-size: 25px; }
+  .pav.pnew { background: var(--panel2); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--line); }
+  .pav.pnew .ic { width: 24px; height: 24px; }
+  /* 🧑 klein (7 dec 2026: "niet onnodige ruimte"): alleen de avatar; naam in tooltip en aria-label */
+  #btnProf { padding: 0; width: 34px; height: 34px; justify-content: center; border-radius: 999px; }
+  #btnProf .pav { width: 26px; height: 26px; font-size: 10.5px; }
+  #profMenu { min-width: 240px; }
+  #profMenu .mi .pav { margin-right: 2px; }
+  #profMenu .mi .chk { margin-left: auto; color: var(--ok); font-weight: 600; }
+  #profMenu .mi.pask .chk { color: var(--muted); font-weight: 500; }
+  #profMenu .mi.pask.on .chk { color: var(--accent); }
+  #profMenu .mhdr { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); }
+  #dlgProfPick { width: min(560px, 94vw); }
+  .ppgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 14px 0 12px; }
+  .pptile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 16px 8px 13px; border-radius: 12px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--text); cursor: pointer; font: inherit; }
+  .pptile:hover { background: var(--hover); }
+  .pptile.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .pptile:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring), 0 0 0 2px var(--accent); }
+  .pptile.ppnew { border-style: dashed; }
+  .ppname { font-weight: 500; text-align: center; overflow-wrap: anywhere; }
+  .ppsub { font-size: 12px; color: var(--muted); margin-top: -3px; }
+  .ppskip { display: flex; align-items: center; gap: 8px; }
+  #dlgProfEdit { width: min(500px, 94vw); }
+  .pehead { display: flex; gap: 16px; align-items: flex-start; }
+  .pefields { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .pefields input { width: 100%; }
+  .pecolors { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pecolors button { width: 28px; height: 28px; border-radius: 999px; border: 0; padding: 0; background: var(--pa); cursor: pointer; }
+  .pecolors button.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+  .peerr { color: var(--live); font-size: 13px; min-height: 18px; margin: 4px 0 0; }
+  .pestart { border: 0; padding: 0; margin: 4px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+  .pestart legend { padding: 0; margin-bottom: 6px; }
+  .peopt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; font-size: 13.5px; }
+  .peopt:has(input:checked) { border-color: var(--accent); background: var(--ring); }
+  .peopt input { margin-top: 3px; }
+  .peinfo { background: var(--panel2); border-radius: 9px; padding: 10px 12px; font-size: 13px; }
+  .peinfo ul { margin: 6px 0 6px; padding-left: 18px; }
+  body.viewonly #profWrap { display: none; }
+  @media (max-width: 420px) { #btnPad .caret { display: none; } }
 </style>
 </head>
 <body>
@@ -1134,6 +1185,7 @@
   <symbol id="i-osd" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M6 7.5h5M6 10.5h7M6 13.5h4"/></symbol>
   <symbol id="i-cone" viewBox="0 0 24 24"><path d="M10.2 3.6 5.5 18h13L13.8 3.6a1.9 1.9 0 0 0-3.6 0z"/><path d="M8.2 10h7.6M6.9 14h10.2M3 21h18"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
   <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
@@ -1209,6 +1261,10 @@
   <div class="menuwrap" id="ytWrap">
     <button class="icon" id="btnYt" aria-haspopup="true" aria-expanded="false"><span class="ytdot"></span><span id="ytLbl">YouTube</span> <svg class="ic caret" data-i="chevron-down" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
     <div class="menu" id="ytMenu" hidden role="menu"></div>
+  </div>
+  <div class="menuwrap" id="profWrap">
+    <button class="icon" id="btnProf" aria-haspopup="true" aria-expanded="false" data-tipk="profBtn"></button>
+    <div class="menu" id="profMenu" hidden role="menu"></div>
   </div>
   <div class="menuwrap">
     <button class="icon" id="btnPad" title="Menu" aria-haspopup="true" aria-expanded="false">Menu <svg class="ic caret" data-i="chevron-down" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
@@ -1367,7 +1423,7 @@
         </div>
         <label data-tipk="padMax">Max. pan/tilt-snelheid <input type="range" id="padMax" min="4" max="24" value="18" style="flex:1"><span id="padMaxV"></span></label>
       </div>
-      <label class="small padprofcard" data-tipk="padProf">Knoppenprofiel <select class="padprof" id="padProfCard"></select></label>
+      <label class="small padprofcard" data-tipk="padProf">Profiel <select class="padprof" id="padProfCard"></select></label>
       <div class="padbtns">
         <button class="icon" id="btnMap2" data-tipk="padMap"><svg class="ic" data-i="gamepad" aria-hidden="true"><use href="#i-gamepad"/></svg> Knoppenindeling instellen…</button>
         <button class="icon" id="btnCal" data-tipk="padCal"><svg class="ic" data-i="sticks" aria-hidden="true"><use href="#i-sticks"/></svg> Sticks afstellen…</button>
@@ -1401,6 +1457,46 @@
   <div class="actions"><span></span>
     <span style="display:flex;gap:8px"><button class="icon" id="pCancel">Sluiten</button>
     <button class="primary" id="pSave">Opslaan</button></span>
+  </div>
+</dialog>
+
+<!-- 🧑 gebruikersprofiel kiezen bij het opstarten -->
+<dialog id="dlgProfPick" aria-labelledby="ppTitle">
+  <h3 id="ppTitle"><svg class="ic" data-i="user" aria-hidden="true"><use href="#i-user"/></svg> Wie bedient er vandaag?</h3>
+  <p class="small muted" style="margin-top:-4px">Je eigen instellingen worden geladen: knoppen, sticks, snelheden en weergave.</p>
+  <div class="ppgrid" id="ppGrid" role="group" aria-label="Profielen"></div>
+  <label class="chk ppskip"><input type="checkbox" id="ppSkip"> Niet meer vragen op dit scherm</label>
+  <p class="small muted" style="margin:2px 0 0">Wisselen kan altijd met je avatar rechtsboven.</p>
+  <div class="actions"><span></span><button class="primary" id="ppGo">Doorgaan</button></div>
+</dialog>
+
+<!-- 🧑 nieuw profiel / profiel bewerken -->
+<dialog id="dlgProfEdit" aria-labelledby="peTitle">
+  <h3><svg class="ic" data-i="user" aria-hidden="true"><use href="#i-user"/></svg> <span id="peTitle">Nieuw profiel</span></h3>
+  <div class="pehead"><span id="peAv"></span>
+    <div class="pefields">
+      <label class="small">Naam <input type="text" id="peName" maxlength="40" placeholder="Marieke" autocomplete="off"></label>
+      <div class="small">Kleur</div>
+      <div class="pecolors" id="peColors" role="group" aria-label="Kleur"></div>
+    </div>
+  </div>
+  <p class="peerr" id="peErr" role="alert"></p>
+  <fieldset class="pestart" id="peStart">
+    <legend class="small">Beginnen met</legend>
+    <label class="peopt"><input type="radio" name="peStart" id="peCopy" checked><span><b>Kopie van <span id="peCopyLbl"></span></b><br><span class="muted">dezelfde knoppen, sticks, snelheden en weergave; daarna zelf aanpassen</span></span></label>
+    <label class="peopt"><input type="radio" name="peStart" id="peEmpty"><span><b>Leeg</b><br><span class="muted">alles op de standaardinstellingen</span></span></label>
+  </fieldset>
+  <div class="peinfo">
+    <div class="small"><b>Hoort bij dit profiel</b></div>
+    <ul>
+      <li>Knoppenindeling en sticks afstellen</li>
+      <li>Snelheden, acceleratie, zachte beweging, Pan only, Gescheiden sticks</li>
+      <li>Weergave: tegelgrootte, labels, licht/donker</li>
+    </ul>
+    <div class="small muted">Gedeeld met iedereen: camera's, presets, videomixer, liederen en de overige instellingen.</div>
+  </div>
+  <div class="actions"><span><button class="icon danger" id="peDel" hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg> Verwijderen</button></span>
+    <span style="display:flex;gap:8px"><button class="icon" id="peCancel">Annuleren</button><button class="primary" id="peOk">Profiel maken</button></span>
   </div>
 </dialog>
 
@@ -1483,7 +1579,7 @@
 
 <dialog id="dlgCal" aria-labelledby="calTitle">
   <h3 id="calTitle"><svg class="ic" data-i="sticks" aria-hidden="true"><use href="#i-sticks"/></svg> Sticks afstellen</h3>
-  <p class="small" style="margin:0 0 10px">Geldt voor knoppenprofiel <b id="calProf">Standaard</b> op alle schermen (in deze workspace). Elk profiel heeft een eigen afstelling. Zolang dit venster open is, bestuurt de controller niets; beweeg een stick om te zien waar hij staat.</p>
+  <p class="small" style="margin:0 0 10px">Geldt voor profiel <b id="calProf">Standaard</b> op alle schermen (in deze workspace). Elk profiel heeft een eigen afstelling. Zolang dit venster open is, bestuurt de controller niets; beweeg een stick om te zien waar hij staat.</p>
   <div class="caltabs" role="tablist">
     <button role="tab" data-side="left" id="calTabL">Linker stick</button><button role="tab" data-side="right" id="calTabR">Rechter stick</button>
   </div>
@@ -1997,13 +2093,13 @@ async function loadConfig() {
   cfg = await (await fetch("/api/config")).json();
   if (keepCal && padProfiles().some(p => p.id === keepCal.prof)) calPut(keepCal.cal, keepCal.set, keepCal.prof);
   cfg.preset_count ||= 12;
-  if (!cfg.tile_size && store.get("ptzTile")) cfg.tile_size = +store.get("ptzTile");
-  applyTile(cfg.tile_size || 170); $("#tileCount").value = cfg.preset_count;
+  $("#tileCount").value = cfg.preset_count;
   cfg.cameras.forEach(c => { c.presets ||= {}; c.thumbs ||= []; });
   if (view === null && cfg.cameras.length > 1) view = ALL;
   if (view !== ALL && !camById(view)) view = cfg.cameras[0]?.id ?? null;
   if (!camById(ctrlCam)) ctrlCam = view !== ALL ? view : padFixed() || cfg.cameras[0]?.id || null;   // bij de start: de controllercamera
   if (ctrlLock()) ctrlCam = ctrlLock();   // 🧑 bediening vast op een camera, of Automatisch met een vaste Xbox-camera
+  profApply();   // 🧑 instellingen van het gekozen gebruikersprofiel (ook als een ander scherm ze wijzigde)
   render(); renderBackup(); renderPadProfiles(); renderPadCam(); renderCtrlCam(); renderPadMap(); renderLoad(); renderCap(); renderKeyHints(); trkRender();
   if ($("#dlgCal").open) calRender();
 }
@@ -2350,8 +2446,59 @@ $("#afPush").onclick = async () => { if ((await cmd("onepush_af"))?.ok) setAF(fa
 const WS_ID = document.querySelector('meta[name="ptz-workspace"]')?.content || "standaard";
 const PRACTICE = document.querySelector('meta[name="ptz-practice"]')?.content === "1";   // 🚧 oefenstand (server-breed)
 const wsKey = (k) => (WS_ID === "standaard" || k === "theme") ? k : `ws:${WS_ID}:${k}`;
-const store = { get: (k) => { try { return localStorage.getItem(wsKey(k)); } catch { return null; } },
-                set: (k, v) => { try { localStorage.setItem(wsKey(k), v); } catch {} } };
+const rawStore = { get: (k) => { try { return localStorage.getItem(wsKey(k)); } catch { return null; } },
+                   set: (k, v) => { try { localStorage.setItem(wsKey(k), v); } catch {} } };
+/* 🧑 Gebruikersprofielen (7 dec 2026): deze instellingen horen bij het gekozen profiel (op de server, dus op elk scherm
+   gelijk) i.p.v. bij het apparaat. Een profiel zonder eigen instellingen (bestaand knoppenprofiel, vóór deze versie)
+   gebruikt de oude waarden van dit scherm; bij de eerste wijziging gaan die als beginstand naar het profiel.
+   Vóór het laden van de instellingen: laatst bekende waarden van dit scherm (profcache:<profiel>). */
+const PROF_KEYS = new Set(["ptz#spPan", "ptz#spTilt", "ptz#spZoom", "ptz#spFocus", "ptzAccel", "ptzAccBrake", "padSoftLevel",
+  "padInvY", "padPanOnly", "padSplit", "padMax", "tileLabels", "theme", "ptzTile"]);
+const profPending = {};   // nog niet bevestigd door de server: {profiel: {sleutel: waarde}}
+let profSaveTimer = null;
+const profRawId = () => rawStore.get("padProfile") || "standaard";
+function profHolder(id) {   // {obj, key}: waar de instellingen van dit profiel in cfg staan (null = profiel onbekend)
+  if (!cfg || !cfg.pad_cal_default) return null;   // instellingen nog niet geladen
+  if (id === "standaard") return { obj: cfg, key: "pad_std_prefs" };
+  const p = (cfg.pad_profiles || []).find(p => p.id === id);
+  return p ? { obj: p, key: "prefs" } : null;
+}
+function profLegacy(k) {   // oude waarde van dit scherm
+  if (k === "ptzTile" && cfg && cfg.tile_size) return String(cfg.tile_size);
+  return rawStore.get(k);
+}
+function profGet(k, id = profRawId()) {
+  const pend = profPending[id]; if (pend && k in pend) return pend[k];
+  const h = profHolder(id);
+  if (!h) { try { const c = JSON.parse(rawStore.get("profcache:" + id) || "null"); if (c) return c[k] ?? null; } catch {} return profLegacy(k); }
+  const pr = h.obj[h.key];
+  return pr && typeof pr === "object" ? (pr[k] ?? null) : profLegacy(k);
+}
+function profSet(k, v) {
+  const id = profRawId(), h = profHolder(id);
+  v = v == null ? null : String(v);
+  if (!h) { rawStore.set(k, v); return; }   // instellingen nog niet geladen
+  const p = profPending[id] ||= {};
+  if (!(h.obj[h.key] && typeof h.obj[h.key] === "object")) {   // eerste wijziging: huidige stand van dit scherm als beginwaarde
+    PROF_KEYS.forEach(x => { if (!(x in p)) { const o = profLegacy(x); if (o != null) p[x] = o; } });
+    h.obj[h.key] = {};
+  }
+  p[k] = v; profCacheWrite();
+  if (k === "theme") try { localStorage.setItem("themeNow", v || "auto"); } catch {}
+  clearTimeout(profSaveTimer); profSaveTimer = setTimeout(profFlush, 400);
+}
+async function profFlush() {
+  for (const id of Object.keys(profPending)) {
+    const send = profPending[id]; delete profPending[id];
+    const h = profHolder(id); if (h) h.obj[h.key] = Object.assign({}, h.obj[h.key] || {}, send);
+    if (viewOnly()) continue;
+    try { await fetch("/api/profile/prefs", { method: "POST", headers: postHeaders(), body: JSON.stringify({ profile: id, prefs: send }) }); } catch {}
+  }
+}
+function profSnapshot(id = profRawId()) { const o = {}; PROF_KEYS.forEach(k => { const v = profGet(k, id); if (v != null) o[k] = v; }); return o; }
+function profCacheWrite() { rawStore.set("profcache:" + profRawId(), JSON.stringify(profSnapshot())); }
+const store = { get: (k) => PROF_KEYS.has(k) ? profGet(k) : rawStore.get(k),
+                set: (k, v) => PROF_KEYS.has(k) ? profSet(k, v) : rawStore.set(k, v) };
 [["#spPan", "#vPan"], ["#spTilt", "#vTilt"], ["#spZoom", "#vZoom"], ["#spFocus", "#vFocus"]].forEach(([s, v]) => {
   if (store.get("ptz" + s)) $(s).value = store.get("ptz" + s);
   $(v).textContent = $(s).value;
@@ -2370,8 +2517,10 @@ function applyTile(v) {
   // kolommen van Alle camera's: kleinere tegels; 0,82 zodat Grootte 170 er ongeveer uitziet als vroeger met 1fr (±140 px)
   document.documentElement.style.setProperty("--ctile", (v * 0.82).toFixed(2) + "px");   // niet afronden: anders doen sommige stappen niets
 }
-$("#tileSize").oninput = () => { applyTile($("#tileSize").value); cfg.tile_size = +$("#tileSize").value; saveTilesSoon(); wallFitSoon(); };
-applyTile(store.get("ptzTile") || 170);   // tot de instellingen geladen zijn
+// 🧑 tegelgrootte hoort bij het gebruikersprofiel (het aantal tegels blijft gedeeld)
+const tileNow = () => Math.max(100, Math.min(320, +store.get("ptzTile") || 170));
+$("#tileSize").oninput = () => { applyTile($("#tileSize").value); store.set("ptzTile", $("#tileSize").value); wallFitSoon(); };
+applyTile(tileNow());   // tot de instellingen geladen zijn
 // aantal tegels; reach = optioneel presetnummer dat zichtbaar moet worden
 function setTileCount(v, reach) {
   if (reach) { v = 0; for (let n = 1; n <= reach; n++) if (!RESERVED(n)) v++; }
@@ -3749,32 +3898,17 @@ function renderPadProfiles() {
   $$(".padprof").forEach(sel => sel.innerHTML = opts);
   $("#padProfDel").disabled = padProfileId() === PAD_STD;
   $("#mapProfName").textContent = padProfileName();
+  profRender();
 }
 function padSelectProfile(id) {
-  store.set("padProfile", id); renderPadProfiles();
+  store.set("padProfile", id); renderPadProfiles(); profApply(true);
   if ($("#dlgMap").open) renderPadMap();
   if ($("#dlgCal").open) { calMag = null; calRender(); }
-  toast(`Knoppenprofiel: ${padProfileName()}`, true);
+  toast(`Profiel: ${padProfileName()}`, true);
 }
 $$(".padprof").forEach(sel => sel.onchange = () => padSelectProfile(sel.value));
-$("#padProfNew").onclick = async () => {
-  const name = (await askPrompt(`Naam van het nieuwe profiel (begint als kopie van "${padProfileName()}"):`, "", { title: "Nieuw profiel", yes: "Maken" }) || "").trim().slice(0, 40);
-  if (!name) return;
-  if (padProfiles().some(p => p.name.toLowerCase() === name.toLowerCase())) return toast("Er is al een profiel met die naam");
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "profiel";
-  let id = base, i = 2; while (padProfiles().some(p => p.id === id)) id = `${base}-${i++}`;
-  (cfg.pad_profiles ||= []).push({ id, name, map: JSON.parse(JSON.stringify(padMap())),
-    cal: calCopy(), cal_set: Object.assign({}, calGet().set) });   // 🧑 sticksafstelling gaat mee in de kopie
-  await saveConfig(); padSelectProfile(id);
-};
-$("#padProfRen").onclick = async () => {
-  const name = (await askPrompt("Nieuwe naam voor dit profiel:", padProfileName(), { title: "Profiel hernoemen", yes: "Hernoemen" }) || "").trim().slice(0, 40);
-  if (!name || name === padProfileName()) return;
-  if (padProfiles().some(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== padProfileId())) return toast("Er is al een profiel met die naam");
-  if (padProfileId() === PAD_STD) cfg.pad_std_name = name;
-  else (cfg.pad_profiles || []).find(p => p.id === padProfileId()).name = name;
-  await saveConfig(); renderPadProfiles(); toast("Profiel hernoemd", true);
-};
+$("#padProfNew").onclick = () => profEditOpen(null);   // 🧑 zelfde venster als bij de avatar in de kop
+$("#padProfRen").onclick = () => profEditOpen(padProfileId());
 $("#padProfDel").onclick = async () => {
   const id = padProfileId(); if (id === PAD_STD) return;
   if (!await askConfirm(`Profiel "${padProfileName()}" verwijderen?\n\nSchermen die dit profiel gebruiken gaan terug naar "${padProfiles()[0].name}".`, { title: "Profiel verwijderen?", yes: "Verwijderen", danger: true })) return;
@@ -3979,7 +4113,7 @@ $("#calCopy").onclick = async () => {
   toast(`Afstelling gekopieerd naar de ${naam(to)} stick`, true);
 };
 $("#calReset").onclick = async () => {
-  if (!await askConfirm(`Beide sticks van knoppenprofiel "${padProfileName()}" terugzetten op de standaardafstelling? Dit geldt voor alle schermen.`)) return;
+  if (!await askConfirm(`Beide sticks van profiel "${padProfileName()}" terugzetten op de standaardafstelling? Dit geldt voor alle schermen.`)) return;
   clearTimeout(calSaveT); calDirty = 0;
   const j = await post("/api/pad/cal", { reset: true, profile: padProfileId() });
   if (j?.ok) { calPut(j.cal, { left: false, right: false }); calRender(); toast("Standaardafstelling teruggezet", true); } else toast(j?.error || "Mislukt");
@@ -4632,7 +4766,7 @@ function ytPlace(g = ytGeom()) {
     return;
   }
   // sleutel van de indeling: alleen als die verandert, opnieuw kijken of de strook nog nodig is (anders gaat hij heen en weer)
-  const key = [wall, cfg.preset_count, cfg.tile_size, view, cfg.cameras.length, innerWidth, innerHeight, g.w].join("|");
+  const key = [wall, cfg.preset_count, tileNow(), view, cfg.cameras.length, innerWidth, innerHeight, g.w].join("|");
   const strip = () => { w = Math.min(g.w, Math.round(innerWidth * 0.35)); ytReserve(w); ytResKey = key; x = innerWidth - w - 10; y = 10; };
   if (g.auto && wall && ytResKey === key && document.body.classList.contains("ytres")) strip();
   else if (g.auto) {
@@ -5874,9 +6008,10 @@ const TIPS = {
   padPanOnly: { t: "Pan only", d: "De linker stick draait alleen links/rechts; omhoog/omlaag doet niets. Geldt voor alle camera's op dit scherm. Niet beschikbaar zolang <i>Gescheiden sticks</i> aan staat." },
   padInvY: { t: "Tilt omkeren", d: "Stick omhoog = camera omlaag (met <i>Gescheiden sticks</i>: de rechter stick). Niet beschikbaar zolang <i>Pan only</i> aan staat." },
   padMax: { t: "Max. pan/tilt-snelheid", d: "Snelheid als je de linker stick helemaal duwt (4–24). Geldt voor dit scherm." },
-  padProf: { t: "Knoppenprofiel", d: "Welke knoppenindeling deze controller op dit scherm gebruikt. Elk scherm onthoudt zijn eigen keuze." },
+  padProf: { t: "Profiel", d: "Welk gebruikersprofiel dit scherm gebruikt: knoppenindeling, sticks, snelheden en weergave horen erbij. Hetzelfde als de avatar rechtsboven." },
+  profBtn: { t: "Profiel", d: "Wie bedient er? Kies je profiel; je knoppen, sticks, snelheden, tegelgrootte, labels en thema horen erbij. Hier maak je ook een nieuw profiel." },
   padMap: { t: "Knoppenindeling", d: "Geef elke knop van de controller een eigen functie, per profiel." },
-  padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Hoort bij het actieve knoppenprofiel en geldt op alle schermen." },
+  padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Hoort bij het actieve profiel en geldt op alle schermen." },
   faceSeen: { t: "Gezicht herkend", d: "De app ziet het gezicht van de gekozen persoon en weet zeker dat hij de goede volgt. Het gezicht wordt alleen gebruikt zolang je volgt en nergens opgeslagen." },
   faceCloth: { t: "Op kleding", d: "Het gezicht is nu niet te zien of te klein (te ver weg, omgedraaid). De camera houdt de persoon vast aan zijn kleding en plek, tot het gezicht weer herkend wordt." },
   tcStd: { t: "Normaal", d: "Aanbevolen. Hoe verder van de witte lijn, hoe harder de camera hem terughaalt." },
@@ -5967,7 +6102,7 @@ const TOUR_STEPS = [
   { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Met <b>Kopieer naar … stick</b> zet je dezelfde afstelling op de andere stick; dat hoeft niet, elke stick mag anders. De afstelling hoort bij het <b>actieve knoppenprofiel</b>: wissel je van profiel, dan wisselen de sticks mee. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
   { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b>. Bij het opstarten staat <b>Automatisch</b> aan: de bediening volgt dan de camera van de Xbox-controller. Wisselt de controller mee, dan schakelt hij naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken of <b>Automatisch</b> = weer automatisch. Geldt voor dit scherm.</p>` },
   { target: ["#padCamBox"], title: ic("gamepad") + " Welke camera bestuurt de controller?", text: () => `<p>Bij <b>Bestuurt</b> staat een knop per camera: <b>Cam 1</b>, <b>Cam 2</b>, … Tik je erop, dan blijft de Xbox-controller op die camera (indigo), ook als je op het scherm een andere camera, tegel of tabblad aanklikt. Nog een keer tikken = weer los: staat er geen knop aan, dan volgt de controller de camera die je op het scherm kiest.</p><p>Met D-pad ←/→ wissel je in de vaste stand alleen de controllercamera. Geldt voor dit scherm.</p>` },
-  { target: ["#padProfCard"], parent: "label", title: "Knoppenprofiel", text: () => `<p>Iedereen kan een eigen knoppenindeling hebben. Kies hier welk <b>profiel</b> deze controller op dit scherm gebruikt; elk scherm onthoudt zijn eigen keuze.</p>` },
+  { target: ["#padProfCard"], parent: "label", title: "Profiel", text: () => `<p>Dit is hetzelfde <b>gebruikersprofiel</b> als rechtsboven in de kop. De knoppenindeling en de sticksafstelling horen bij het profiel; elk scherm onthoudt welk profiel het gebruikt.</p>` },
   { target: ["#btnMap2"], title: "Knoppenindeling", text: () => `<p>Wil je andere knoppen? Hier geef je elke controllerknop een eigen functie. Je kunt ook een <b>nieuw profiel</b> maken (begint als kopie), en profielen hernoemen of verwijderen.</p>` },
   { target: ["#followWrap"], title: ic("link") + " Remote control: meewisselen", text: () => `<p>Staat de schakelaar aan (tegel indigo), dan wisselt dit scherm mee als op een ander scherm of met de controller een andere camera gekozen wordt.</p>
       <p>Het bolletje is <b>groen</b> zolang de verbinding met de app goed is.</p>` },
@@ -5975,7 +6110,9 @@ const TOUR_STEPS = [
       <p>In dit menu: venster tonen/verbergen (<kbd>Y</kbd>), grootte, automatisch plaatsen, geluid, automatisch openen, nu controleren en het <b>kanaal instellen</b> (kan altijd, ook tijdens een stream). Weet je het kanaal-ID niet, dan opent <b>Kanaal-ID opzoeken op YouTube</b> in dat venster de pagina waar het staat.</p>
       <p>Het venster kun je slepen aan de titelbalk en groter maken met de hoek rechtsonder. Starten en stoppen van de stream gebeurt buiten deze app.</p>` },
   { target: ["#btnSongBar", "#btnPad"], title: ic("music") + " Liederenvenster", text: () => `<p>Is ProPresenter of de Voordienst app gekoppeld, dan staat hier het nummer dat <b>nu op het scherm</b> staat. Klik erop (of toets <kbd>${esc(keyLabel(keyOf("songs")))}</kbd>) voor een klein venster met <b>Nu</b>, <b>Hierna</b> en de hele playlist.</p><p>Net als het YouTube-venster kun je het verslepen aan de titelbalk en groter maken met het hoekje rechtsonder; elk scherm onthoudt zijn eigen plek. Met ⇄ wissel je tussen ProPresenter en de Voordienst app. Koppelen doe je via <b>Menu → Instellingen → ${ic("music")} Liederen</b>.</p>` },
-  { target: ["#wsWrap"], title: ic("pin") + " Workspaces", text: () => `<p>Een workspace is een aparte set camera's, presets, foto's, sneltoetsen, knoppenprofielen en YouTube-kanaal, bijvoorbeeld per locatie.</p>
+  { target: ["#btnProf"], title: ic("user") + " Wie bedient er?", text: () => `<p>Iedereen kan een eigen <b>profiel</b> hebben. Daarbij horen de knoppenindeling, sticks afstellen, snelheden, acceleratie, de Xbox-opties, tegelgrootte, labels en licht/donker. Camera's en presets zijn voor iedereen gelijk.</p>
+    <p>Zijn er meerdere profielen, dan vraagt de app bij het opstarten wie er bedient. Hier wissel je later van profiel, maak je een <b>nieuw profiel</b> (kopie of leeg) of zet je de vraag bij het opstarten uit.</p>` },
+  { target: ["#wsWrap"], title: ic("pin") + " Workspaces", text: () => `<p>Een workspace is een aparte set camera's, presets, foto's, sneltoetsen, profielen en YouTube-kanaal, bijvoorbeeld per locatie.</p>
       <p>Hier wissel je van workspace (geldt voor alle schermen), maak je een nieuwe (leeg of als kopie) en beheer je ze.</p>` },
   { target: ["#btnPad"], title: "Menu", text: () => `<p>Achter deze knop zitten de overige functies. Bovenaan staat wat je <b>tijdens de dienst</b> gebruikt; het inrichten zit onder <b>Instellingen</b> en de uitleg onder <b>Hulp</b>. We lopen ze kort langs.</p>` },
   { target: ["#btnWall"], menu: "main", title: ic("maximize") + " Volledig scherm", text: () => `<p>Alle camera's schermvullend, alleen om te bedienen (opslaan en laden zijn daar verborgen). De tegels worden vanzelf zo groot dat ze het scherm vullen. Met de schuifbalk onder de vensters sleep je de verdeling tussen vensters en presets (dubbelklik = automatisch). Toets <kbd>F</kbd>, terug met <kbd>Esc</kbd>.</p>
@@ -6108,15 +6245,183 @@ window.addEventListener("keydown", (e) => {
 addEventListener("resize", () => tourPlace());
 addEventListener("scroll", () => tourPlace(), true);
 
-loadConfig().then(() => {
+/* ================= 🧑 Gebruikersprofielen (7 dec 2026) =================
+   De knoppenprofielen zijn de gebruikersprofielen (zelfde id's en namen). Bij het opstarten kiest het scherm een profiel
+   (#dlgProfPick, alleen als er meer dan één is en niet "Niet meer vragen op dit scherm"); daarna wisselen via de avatar
+   in de kop (#btnProf). Bij een profiel horen: knoppenindeling, sticks afstellen, snelheden, acceleratie, Xbox-opties,
+   tegelgrootte, labels en thema. Camera's, presets, mixer en alle overige instellingen blijven gedeeld. */
+const PROF_COLORS = ["indigo", "teal", "koraal", "roze", "amber", "groen", "blauw", "leisteen"];
+function profColor(p, i) {
+  const c = p.id === PAD_STD ? cfg.pad_std_color : p.color;
+  return PROF_COLORS.includes(c) ? c : PROF_COLORS[(i ?? padProfiles().findIndex(x => x.id === p.id)) % PROF_COLORS.length];
+}
+function profInitials(name) {
+  const w = String(name || "?").trim().split(/\s+/).filter(Boolean);
+  return ((w.length > 1 ? w[0][0] + w[1][0] : (w[0] || "?").slice(0, 2)) || "?").toUpperCase();
+}
+const profAvatar = (p, cls = "") => `<span class="pav ${cls}" style="--pa:var(--av-${profColor(p)});--pat:var(--av-${profColor(p)}-t)">${esc(profInitials(p.name))}</span>`;
+let profApplied = "";
+function profApply(force) {   // instellingen van het gekozen profiel op dit scherm zetten
+  const snap = JSON.stringify(profSnapshot());
+  if (!force && snap === profApplied) return;
+  profApplied = snap;
+  [["#spPan", "#vPan"], ["#spTilt", "#vTilt"], ["#spZoom", "#vZoom"], ["#spFocus", "#vFocus"]].forEach(([sl, v]) => {
+    const x = store.get("ptz" + sl); $(sl).value = x != null ? x : $(sl).defaultValue; $(v).textContent = $(sl).value;
+  });
+  const a = store.get("ptzAccel"); $("#spAccel").value = a != null ? a : $("#spAccel").defaultValue;
+  $("#spBrake").checked = store.get("ptzAccBrake") === "1"; accShow();
+  pad.invY = store.get("padInvY") === "1"; pad.panOnly = store.get("padPanOnly") === "1"; pad.split = store.get("padSplit") === "1";
+  pad.soft = padSoftInit(); pad.max = +(store.get("padMax") || 18);
+  padSoftShow(); padTog("#padInvY", pad.invY); padTogsState();
+  $("#padMax").value = pad.max; $("#padMaxV").textContent = pad.max;
+  applyTile(tileNow()); labelsApply(); applyTheme();
+  try { localStorage.setItem("themeNow", themePref()); } catch {}
+  profCacheWrite(); profRender();
+  if (typeof renderPresets === "function" && cfg.pad_cal_default) { renderPresets(); wallFitSoon(); }
+}
+function profRender() {
+  const cur = padProfiles().find(p => p.id === padProfileId()) || padProfiles()[0];
+  $("#btnProf").innerHTML = profAvatar(cur, "sm");
+  $("#btnProf").dataset.tip = `Nu: <b>${esc(cur.name)}</b>. Klik om van profiel te wisselen, een nieuw profiel te maken of de vraag bij het opstarten aan of uit te zetten.`;
+  $("#btnProf").setAttribute("aria-label", `Profiel: ${cur.name} (wisselen)`);
+  if (!$("#profMenu").hidden) profMenuRender();
+}
+function profMenuRender() {
+  const id = padProfileId();
+  $("#profMenu").innerHTML = `<div class="mhdr">Profiel op dit scherm</div>` + padProfiles().map(p =>
+    `<button class="mi" data-prof="${esc(p.id)}" role="menuitemradio" aria-checked="${p.id === id}">${profAvatar(p, "xs")} ${esc(p.name)} <span class="chk">${p.id === id ? ic("check") : ""}</span></button>`).join("")
+    + `<div class="msep"></div><button class="mi" data-pact="new" role="menuitem">${ic("plus")} Nieuw profiel…</button>
+       <button class="mi" data-pact="edit" role="menuitem">${ic("settings")} Profiel bewerken…</button>
+       <button class="mi pask${rawStore.get("profSkip") === "1" ? "" : " on"}" data-pact="ask" role="menuitemcheckbox" aria-checked="${rawStore.get("profSkip") !== "1"}">${ic("user")} Vragen bij start <span class="chk">${rawStore.get("profSkip") === "1" ? "uit" : "aan"}</span></button>`;
+}
+function profMenuOpen(open) {
+  if (open) { setMenu(false); ytMenuOpen?.(false); wsMenuOpen(false); profMenuRender(); }
+  $("#profMenu").hidden = !open;
+  $("#btnProf").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("#btnProf").onclick = (e) => { e.stopPropagation(); profMenuOpen($("#profMenu").hidden); };
+["#btnPad", "#btnYt", "#btnWs"].forEach(b => $(b).addEventListener("click", () => profMenuOpen(false)));
+document.addEventListener("click", (e) => { if (!e.target.closest("#profWrap")) profMenuOpen(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#profMenu").hidden) { e.stopPropagation(); profMenuOpen(false); } }, true);
+$("#profMenu").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.pact === "ask") { rawStore.set("profSkip", rawStore.get("profSkip") === "1" ? "0" : "1"); profMenuRender(); return; }
+  profMenuOpen(false);
+  if (b.dataset.prof) padSelectProfile(b.dataset.prof);
+  else if (b.dataset.pact === "new") profEditOpen(null);
+  else if (b.dataset.pact === "edit") profEditOpen(padProfileId());
+});
+
+/* ---- keuzescherm bij het opstarten ---- */
+let profPickSel = null;
+function profPickRender() {
+  const last = padProfileId();
+  $("#ppGrid").innerHTML = padProfiles().map(p => `<button class="pptile${p.id === profPickSel ? " on" : ""}" data-prof="${esc(p.id)}" aria-pressed="${p.id === profPickSel}">
+      ${profAvatar(p, "lg")}<span class="ppname">${esc(p.name)}</span>${p.id === last ? '<span class="ppsub">laatst gebruikt</span>' : ""}</button>`).join("")
+    + `<button class="pptile ppnew" data-pact="new">${'<span class="pav lg pnew">' + ic("plus") + "</span>"}<span class="ppname">Nieuw profiel</span><span class="ppsub">eigen instellingen</span></button>`;
+  const sel = padProfiles().find(p => p.id === profPickSel);
+  $("#ppGo").textContent = sel ? `Doorgaan als ${sel.name}` : "Doorgaan";
+}
+function profPickOpen() {
+  profPickSel = padProfileId(); $("#ppSkip").checked = rawStore.get("profSkip") === "1";
+  profPickRender(); $("#dlgProfPick").showModal();
+  setTimeout(() => $("#ppGrid .pptile.on")?.focus(), 30);
+}
+function profPickDone() {
+  rawStore.set("profSkip", $("#ppSkip").checked ? "1" : "0");
+  if (profPickSel && profPickSel !== padProfileId()) padSelectProfile(profPickSel);
+  $("#dlgProfPick").close(); profPickNext();
+}
+let profPickNext = () => {};
+$("#ppGrid").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.pact === "new") return profEditOpen(null, true);
+  profPickSel = b.dataset.prof; profPickRender(); $(`#ppGrid [data-prof="${CSS.escape(profPickSel)}"]`)?.focus();
+});
+$("#ppGrid").addEventListener("dblclick", (e) => { if (e.target.closest("[data-prof]")) profPickDone(); });
+$("#ppGrid").addEventListener("keydown", (e) => {   // pijltjes tussen de tegels
+  const t = [...$$("#ppGrid .pptile")], i = t.indexOf(document.activeElement); if (i < 0) return;
+  const cols = Math.max(1, Math.round($("#ppGrid").clientWidth / (t[0].offsetWidth || 1)));
+  const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+  if (d) { e.preventDefault(); const n = t[Math.max(0, Math.min(t.length - 1, i + d))]; n.focus(); if (n.dataset.prof) { profPickSel = n.dataset.prof; profPickRender(); $(`#ppGrid [data-prof="${CSS.escape(profPickSel)}"]`).focus(); } }
+});
+$("#ppGo").onclick = profPickDone;
+$("#dlgProfPick").addEventListener("cancel", (e) => { e.preventDefault(); profPickSel = padProfileId(); profPickDone(); });   // Esc = laatst gebruikte profiel
+
+/* ---- nieuw profiel / profiel bewerken ---- */
+const profEdit = { id: null, color: null, fromPick: false };
+function profEditPreview() {
+  const name = $("#peName").value.trim() || "Nieuw profiel";
+  $("#peAv").innerHTML = profAvatar({ id: "x", name, color: profEdit.color }, "xl");
+  $$("#peColors button").forEach(b => { const on = b.dataset.c === profEdit.color; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+}
+function profEditOpen(id, fromPick) {
+  const p = id ? padProfiles().find(x => x.id === id) : null;
+  profEdit.id = p ? p.id : null; profEdit.fromPick = !!fromPick;
+  const used = padProfiles().map((x, i) => profColor(x, i));
+  profEdit.color = p ? profColor(p) : (PROF_COLORS.find(c => !used.includes(c)) || PROF_COLORS[padProfiles().length % PROF_COLORS.length]);
+  $("#peTitle").textContent = p ? "Profiel bewerken" : "Nieuw profiel";
+  $("#peName").value = p ? p.name : "";
+  $("#peColors").innerHTML = PROF_COLORS.map(c => `<button type="button" data-c="${c}" style="--pa:var(--av-${c})" aria-label="Kleur ${c}"></button>`).join("");
+  $("#peStart").hidden = !!p;
+  $("#peCopyLbl").textContent = padProfileName();
+  $("#peCopy").checked = true;
+  $("#peDel").hidden = !p || p.id === PAD_STD;
+  $("#peOk").textContent = p ? "Opslaan" : "Profiel maken";
+  $("#peErr").textContent = "";
+  profEditPreview(); $("#dlgProfEdit").showModal(); setTimeout(() => $("#peName").focus(), 30);
+}
+$("#peName").oninput = () => { $("#peErr").textContent = ""; profEditPreview(); };
+$("#peName").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#peOk").click(); } };
+$("#peColors").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { profEdit.color = b.dataset.c; profEditPreview(); } });
+$("#peCancel").onclick = () => $("#dlgProfEdit").close();
+$("#peOk").onclick = async () => {
+  const name = $("#peName").value.trim().slice(0, 40);
+  if (!name) { $("#peErr").textContent = "Vul een naam in."; return $("#peName").focus(); }
+  if (padProfiles().some(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== profEdit.id)) { $("#peErr").textContent = "Er is al een profiel met die naam."; return $("#peName").focus(); }
+  if (profEdit.id) {   // bewerken: naam en kleur
+    if (profEdit.id === PAD_STD) { cfg.pad_std_name = name; cfg.pad_std_color = profEdit.color; }
+    else { const p = cfg.pad_profiles.find(x => x.id === profEdit.id); p.name = name; p.color = profEdit.color; }
+    await saveConfig(); $("#dlgProfEdit").close(); renderPadProfiles(); profRender(); toast("Profiel opgeslagen", true);
+    if ($("#dlgProfPick").open) profPickRender();
+    return;
+  }
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "profiel";
+  let id = base, i = 2; while (padProfiles().some(p => p.id === id)) id = `${base}-${i++}`;
+  const copy = $("#peCopy").checked;
+  (cfg.pad_profiles ||= []).push(copy
+    ? { id, name, color: profEdit.color, map: JSON.parse(JSON.stringify(padMap())), cal: calCopy(), cal_set: Object.assign({}, calGet().set), prefs: profSnapshot() }
+    : { id, name, color: profEdit.color, map: {}, cal: {}, cal_set: {}, prefs: {} });   // leeg: fabrieksstandaard
+  await saveConfig(); $("#dlgProfEdit").close();
+  if ($("#dlgProfPick").open) { profPickSel = id; profPickRender(); }
+  else padSelectProfile(id);
+  toast(`Profiel ${name} gemaakt` + (copy ? ` (kopie van ${padProfileName()})` : ""), true);
+};
+$("#peDel").onclick = async () => {
+  const id = profEdit.id; if (!id || id === PAD_STD) return;
+  const p = padProfiles().find(x => x.id === id);
+  if (!await askConfirm(`Profiel "${p.name}" verwijderen?\n\nDe instellingen van dit profiel gaan verloren. Schermen die het gebruiken gaan terug naar "${padProfiles()[0].name}".`, { title: "Profiel verwijderen?", yes: "Verwijderen", danger: true })) return;
+  cfg.pad_profiles = (cfg.pad_profiles || []).filter(x => x.id !== id);
+  await saveConfig(); $("#dlgProfEdit").close();
+  if (padProfileId() === PAD_STD || rawStore.get("padProfile") === id) padSelectProfile(PAD_STD);
+  if ($("#dlgProfPick").open) { profPickSel = padProfileId(); profPickRender(); }
+};
+
+loadConfig().then(async () => {
   connectEvents();
-  accessLoad();
+  await accessLoad();
   tabletApply(); render();
   // 🧑 nieuwe gebruiker (dit apparaat): rondleiding start vanzelf; daarna alleen via het menu
   const notour = new URLSearchParams(location.search).has("notour");
   // 🧑 nog niet ingesteld: eerst de wizard (camera's), daarna de rondleiding
-  if (cfg.first_run && !store.get("wizardSkip") && !notour) setTimeout(wizardOpen, 500);
-  else if (!store.get("tourDone") && !notour) setTimeout(tourStart, 700);
+  const next = () => {
+    if (cfg.first_run && !store.get("wizardSkip") && !notour) setTimeout(wizardOpen, 500);
+    else if (!store.get("tourDone") && !notour) setTimeout(tourStart, 700);
+  };
+  // 🧑 meer dan één profiel: eerst kiezen wie er bedient (niet in alleen-kijken, niet als dit scherm "niet meer vragen" heeft)
+  if (padProfiles().length > 1 && rawStore.get("profSkip") !== "1" && !viewOnly() && !notour) { profPickNext = next; profPickOpen(); }
+  else next();
 });
 </script>
 </body>
