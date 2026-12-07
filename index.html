@@ -945,10 +945,7 @@
   #songWin[hidden] { display: none; }
   #songWin .ytbadge { background: var(--muted); }
   #songWin.on .ytbadge { background: var(--ok); color: #fff; }
-  .songnowbox { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  .songnowbox .snow { font-size: 17px; font-weight: 700; line-height: 1.25; }
-  .songnowbox .snext { font-size: 13px; color: var(--muted); margin-top: 3px; }
-  .songnowbox .snext b { color: var(--text); font-weight: 600; }
+  #songWinList li.empty { color: var(--muted); font-style: normal; }
   #songWinList { flex: 1; overflow: auto; margin: 0; border: 0; border-radius: 0; max-height: none; }
   #songWinSrc { font-size: 11px; color: var(--muted); padding: 4px 12px 6px; border-top: 1px solid var(--line); }
   #dlgPrefs { width: min(560px, 95vw); }
@@ -1722,7 +1719,6 @@
     <button id="songSet" title="Instellingen (Menu → Instellingen → Liederen)" aria-label="Instellingen"><svg class="ic" data-i="settings" aria-hidden="true"><use href="#i-settings"/></svg></button>
     <button id="songClose" title="Venster sluiten (L)" aria-label="Sluiten"><svg class="ic" data-i="x" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
-  <div class="songnowbox"><div class="snow" id="songNow"></div><div class="snext" id="songNext"></div></div>
   <ol class="songlist" id="songWinList"></ol>
   <div id="songWinSrc"></div>
   <div class="ytgrip" id="songGrip" title="Sleep om de grootte te wijzigen"></div>
@@ -5880,14 +5876,13 @@ function songWinRender() {
   const i = cur?.cur;
   const own = i != null && songsOnly[i] ? songsOnly[i].name : "";
   const nowName = src === "pp" ? (ppNow || own) : (own || ppNow);   // Voordienst-lijst: het veld uit de app gaat voor
-  const next = i != null ? songsOnly[i + 1] : null;
   songWin.classList.toggle("on", !!nowName);
   $("#songBadge").textContent = nowName ? "NU" : "LIEDEREN";
   $("#songTitle").textContent = cur ? cur.label : "Liederen";
-  $("#songNow").innerHTML = nowName ? esc(nowName) : `<span class="muted" style="font-weight:400;font-size:14px">${keys.length ? "Niets op het scherm" : "Nog geen verbinding met ProPresenter of de Voordienst app"}</span>`;
-  $("#songNext").innerHTML = next ? `Hierna: <b>${esc(next.name)}</b>` : "";
-  $("#songWinList").innerHTML = cur ? cur.items.map(it => it.header ? `<li class="hdr">${esc(it.name)}</li>`
-    : `<li class="${it.n - 1 === i ? "now" : ""}"><span class="sn">${it.n}</span>${esc(it.name)}</li>`).join("") : "";
+  // 🧑 geen blok Nu/Hierna meer (7 dec 2026: "lied wordt al groen wat nu gespeeld wordt"); alleen de lijst
+  $("#songWinList").innerHTML = cur && cur.items.length ? cur.items.map(it => it.header ? `<li class="hdr">${esc(it.name)}</li>`
+    : `<li class="${it.n - 1 === i ? "now" : ""}"><span class="sn">${it.n}</span>${esc(it.name)}</li>`).join("")
+    : `<li class="empty">${keys.length ? "Nog geen liederen" : "Nog geen verbinding met ProPresenter of de Voordienst app"}</li>`;
   $("#songWinSrc").textContent = keys.length ? (cur.label.startsWith("ProPresenter") && songs.pp?.checked ? "bijgewerkt " + songs.pp.checked
     : songs.voordienst?.checked ? "bijgewerkt " + songs.voordienst.checked : "") : "Instellen via het tandwiel";
   const nowEl = $("#songWinList li.now");
@@ -6084,7 +6079,7 @@ const TOUR_STEPS = [
   { target: ["#ytWrap"], title: ic("tv") + " YouTube-livestream", text: () => `<p>De app kijkt elke minuut of het ingestelde kanaal live is. De knop wordt dan rood (<b>LIVE</b>) en de stream verschijnt in een klein venster.</p>
       <p>In dit menu: venster tonen/verbergen (<kbd>Y</kbd>), grootte, automatisch plaatsen, geluid, automatisch openen, nu controleren en het <b>kanaal instellen</b> (kan altijd, ook tijdens een stream). Weet je het kanaal-ID niet, dan opent <b>Kanaal-ID opzoeken op YouTube</b> in dat venster de pagina waar het staat.</p>
       <p>Het venster kun je slepen aan de titelbalk en groter maken met de hoek rechtsonder. Starten en stoppen van de stream gebeurt buiten deze app.</p>` },
-  { target: ["#btnSongBar", "#btnPad"], title: ic("music") + " Liederenvenster", text: () => `<p>Is ProPresenter of de Voordienst app gekoppeld, dan staat hier het nummer dat <b>nu op het scherm</b> staat. Klik erop (of toets <kbd>${esc(keyLabel(keyOf("songs")))}</kbd>) voor een klein venster met <b>Nu</b>, <b>Hierna</b> en de hele playlist.</p><p>Net als het YouTube-venster kun je het verslepen aan de titelbalk en groter maken met het hoekje rechtsonder; elk scherm onthoudt zijn eigen plek. Met ⇄ wissel je tussen ProPresenter en de Voordienst app. Koppelen doe je via <b>Menu → Instellingen → ${ic("music")} Liederen</b>.</p>` },
+  { target: ["#btnSongBar", "#btnPad"], title: ic("music") + " Liederenvenster", text: () => `<p>Is ProPresenter of de Voordienst app gekoppeld, dan staat hier het nummer dat <b>nu op het scherm</b> staat. Klik erop (of toets <kbd>${esc(keyLabel(keyOf("songs")))}</kbd>) voor een klein venster met de hele playlist; het nummer dat nu speelt is groen.</p><p>Net als het YouTube-venster kun je het verslepen aan de titelbalk en groter maken met het hoekje rechtsonder; elk scherm onthoudt zijn eigen plek. Met ⇄ wissel je tussen ProPresenter en de Voordienst app. Koppelen doe je via <b>Menu → Instellingen → ${ic("music")} Liederen</b>.</p>` },
   { target: ["#btnProf"], title: ic("user") + " Wie bedient er?", text: () => `<p>Iedereen kan een eigen <b>profiel</b> hebben. Daarbij horen de knoppenindeling, sticks afstellen, snelheden, acceleratie, de Xbox-opties, tegelgrootte, labels en licht/donker. Camera's, presets en de instellingen voor persoon volgen zijn voor iedereen gelijk.</p>
     <p>Zijn er meerdere profielen, dan vraagt de app bij het opstarten wie er bedient. Hier wissel je later van profiel, maak je een <b>nieuw profiel</b> (kopie of leeg) of zet je de vraag bij het opstarten uit.</p>` },
   { target: ["#wsWrap"], title: ic("pin") + " Workspaces", text: () => `<p>Een workspace is een aparte set camera's, presets, foto's, sneltoetsen, profielen en YouTube-kanaal, bijvoorbeeld per locatie.</p>
