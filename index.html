@@ -325,10 +325,6 @@
   #dlgMap { width: min(720px, 95vw); }
   #dlgMap #padMap { grid-template-columns: 120px 1fr 120px 1fr; gap: 6px 12px; font-size: 13px; }
   @media (max-width: 600px) { #dlgMap #padMap { grid-template-columns: 110px 1fr; } }
-  .padprofrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .padprofrow select, .padprofcard select { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); }
-  .padprofcard { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-  .padprofcard select { flex: 1; }
   /* 🧑 focus per preset (presetvenster) */
   .pfocus { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
   .pfocus select { flex: 1; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); }
@@ -949,10 +945,7 @@
   #songWin[hidden] { display: none; }
   #songWin .ytbadge { background: var(--muted); }
   #songWin.on .ytbadge { background: var(--ok); color: #fff; }
-  .songnowbox { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  .songnowbox .snow { font-size: 17px; font-weight: 700; line-height: 1.25; }
-  .songnowbox .snext { font-size: 13px; color: var(--muted); margin-top: 3px; }
-  .songnowbox .snext b { color: var(--text); font-weight: 600; }
+  #songWinList li.empty { color: var(--muted); font-style: normal; }
   #songWinList { flex: 1; overflow: auto; margin: 0; border: 0; border-radius: 0; max-height: none; }
   #songWinSrc { font-size: 11px; color: var(--muted); padding: 4px 12px 6px; border-top: 1px solid var(--line); }
   #dlgPrefs { width: min(560px, 95vw); }
@@ -1026,7 +1019,7 @@
   .btn:active, .btn.held { background: var(--accent); }
   .btn.trackbtn.on, .trk.on, .padbadge { border-color: var(--okline); }
   dialog input[type=text], dialog input[type=password], dialog input[type=number], dialog select,
-  #presetSearch, .tilectl input[type=number], .padprofrow select, .padprofcard select, #dlgAccess input[type=password], #pinInput {
+  #presetSearch, .tilectl input[type=number], #dlgAccess input[type=password], #pinInput {
     background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; }
   #presetSearch, .tilectl input[type=number] { padding: 6px 10px; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent) !important; box-shadow: 0 0 0 3px var(--ring); }
@@ -1423,7 +1416,6 @@
         </div>
         <label data-tipk="padMax">Max. pan/tilt-snelheid <input type="range" id="padMax" min="4" max="24" value="18" style="flex:1"><span id="padMaxV"></span></label>
       </div>
-      <label class="small padprofcard" data-tipk="padProf">Profiel <select class="padprof" id="padProfCard"></select></label>
       <div class="padbtns">
         <button class="icon" id="btnMap2" data-tipk="padMap"><svg class="ic" data-i="gamepad" aria-hidden="true"><use href="#i-gamepad"/></svg> Knoppenindeling instellen…</button>
         <button class="icon" id="btnCal" data-tipk="padCal"><svg class="ic" data-i="sticks" aria-hidden="true"><use href="#i-sticks"/></svg> Sticks afstellen…</button>
@@ -1493,7 +1485,7 @@
       <li>Snelheden, acceleratie, zachte beweging, Pan only, Gescheiden sticks</li>
       <li>Weergave: tegelgrootte, labels, licht/donker</li>
     </ul>
-    <div class="small muted">Gedeeld met iedereen: camera's, presets, videomixer, liederen en de overige instellingen.</div>
+    <div class="small muted">Gedeeld met iedereen: camera's, presets, persoon volgen (kader, hoe volgen, grenzen), videomixer, liederen en de overige instellingen.</div>
   </div>
   <div class="actions"><span><button class="icon danger" id="peDel" hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg> Verwijderen</button></span>
     <span style="display:flex;gap:8px"><button class="icon" id="peCancel">Annuleren</button><button class="primary" id="peOk">Profiel maken</button></span>
@@ -1557,17 +1549,10 @@
 
 <dialog id="dlgMap">
   <h3><svg class="ic" data-i="gamepad" aria-hidden="true"><use href="#i-gamepad"/></svg> Knoppenindeling Xbox-controller</h3>
-  <div class="padprofrow">
-    <label class="small">Profiel <select class="padprof" id="padProfMap"></select></label>
-    <button class="icon" id="padProfNew" title="Nieuw profiel maken (kopie van het huidige)">＋ Nieuw profiel</button>
-    <button class="icon" id="padProfRen">Hernoemen</button>
-    <button class="icon danger" id="padProfDel" title="Dit profiel verwijderen" aria-label="Profiel verwijderen"><svg class="ic" data-i="trash" aria-hidden="true"><use href="#i-trash"/></svg></button>
-  </div>
-  <p class="small" style="margin:6px 0 10px">Elk profiel heeft een eigen knoppenindeling, bijvoorbeeld per persoon. Welk profiel actief is,
-    onthoudt elk scherm zelf; de profielen zelf zijn op alle schermen beschikbaar.</p>
+  <p class="small" style="margin:0 0 10px">Geldt voor profiel <b id="mapProfName">Standaard</b>. Een ander profiel kies je met je avatar rechtsboven.</p>
   <p class="small" style="margin:0">Druk op een knop van de controller om de regel te laten oplichten. Zolang dit venster open is, bestuurt de controller niets.</p>
   <div class="map" id="padStickMap"></div>
-  <p class="small" style="margin:8px 0 0">Per knop instelbaar voor profiel <b id="mapProfName">Standaard</b>. <b>Shift</b> en <b>Opslaan</b> werken
+  <p class="small" style="margin:8px 0 0"><b>Shift</b> en <b>Opslaan</b> werken
     als je ze ingedrukt houdt en dan een presetknop drukt (opslaan trilt ter bevestiging).</p>
   <div class="map" id="padMap"></div>
   <div class="padset">
@@ -1734,7 +1719,6 @@
     <button id="songSet" title="Instellingen (Menu → Instellingen → Liederen)" aria-label="Instellingen"><svg class="ic" data-i="settings" aria-hidden="true"><use href="#i-settings"/></svg></button>
     <button id="songClose" title="Venster sluiten (L)" aria-label="Sluiten"><svg class="ic" data-i="x" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
-  <div class="songnowbox"><div class="snow" id="songNow"></div><div class="snext" id="songNext"></div></div>
   <ol class="songlist" id="songWinList"></ol>
   <div id="songWinSrc"></div>
   <div class="ytgrip" id="songGrip" title="Sleep om de grootte te wijzigen"></div>
@@ -3894,9 +3878,6 @@ function padSetRawMap(map, id = padProfileId()) {
   else { const p = (cfg.pad_profiles || []).find(p => p.id === id); if (p) p.map = map; }
 }
 function renderPadProfiles() {
-  const opts = padProfiles().map(p => `<option value="${esc(p.id)}"${p.id === padProfileId() ? " selected" : ""}>${esc(p.name)}</option>`).join("");
-  $$(".padprof").forEach(sel => sel.innerHTML = opts);
-  $("#padProfDel").disabled = padProfileId() === PAD_STD;
   $("#mapProfName").textContent = padProfileName();
   profRender();
 }
@@ -3906,15 +3887,7 @@ function padSelectProfile(id) {
   if ($("#dlgCal").open) { calMag = null; calRender(); }
   toast(`Profiel: ${padProfileName()}`, true);
 }
-$$(".padprof").forEach(sel => sel.onchange = () => padSelectProfile(sel.value));
-$("#padProfNew").onclick = () => profEditOpen(null);   // 🧑 zelfde venster als bij de avatar in de kop
-$("#padProfRen").onclick = () => profEditOpen(padProfileId());
-$("#padProfDel").onclick = async () => {
-  const id = padProfileId(); if (id === PAD_STD) return;
-  if (!await askConfirm(`Profiel "${padProfileName()}" verwijderen?\n\nSchermen die dit profiel gebruiken gaan terug naar "${padProfiles()[0].name}".`, { title: "Profiel verwijderen?", yes: "Verwijderen", danger: true })) return;
-  cfg.pad_profiles = (cfg.pad_profiles || []).filter(p => p.id !== id);
-  await saveConfig(); padSelectProfile(PAD_STD);
-};
+// 🧑 profiel kiezen, maken en verwijderen alleen via de avatar in de kop (7 dec 2026); geen keuze meer in de Xbox-kaart of #dlgMap
 const padMap = () => {
   const m = padRawMap();
   const b = { ...PAD_DEFAULT.buttons, ...(m.buttons || {}) };
@@ -5903,14 +5876,13 @@ function songWinRender() {
   const i = cur?.cur;
   const own = i != null && songsOnly[i] ? songsOnly[i].name : "";
   const nowName = src === "pp" ? (ppNow || own) : (own || ppNow);   // Voordienst-lijst: het veld uit de app gaat voor
-  const next = i != null ? songsOnly[i + 1] : null;
   songWin.classList.toggle("on", !!nowName);
   $("#songBadge").textContent = nowName ? "NU" : "LIEDEREN";
   $("#songTitle").textContent = cur ? cur.label : "Liederen";
-  $("#songNow").innerHTML = nowName ? esc(nowName) : `<span class="muted" style="font-weight:400;font-size:14px">${keys.length ? "Niets op het scherm" : "Nog geen verbinding met ProPresenter of de Voordienst app"}</span>`;
-  $("#songNext").innerHTML = next ? `Hierna: <b>${esc(next.name)}</b>` : "";
-  $("#songWinList").innerHTML = cur ? cur.items.map(it => it.header ? `<li class="hdr">${esc(it.name)}</li>`
-    : `<li class="${it.n - 1 === i ? "now" : ""}"><span class="sn">${it.n}</span>${esc(it.name)}</li>`).join("") : "";
+  // 🧑 geen blok Nu/Hierna meer (7 dec 2026: "lied wordt al groen wat nu gespeeld wordt"); alleen de lijst
+  $("#songWinList").innerHTML = cur && cur.items.length ? cur.items.map(it => it.header ? `<li class="hdr">${esc(it.name)}</li>`
+    : `<li class="${it.n - 1 === i ? "now" : ""}"><span class="sn">${it.n}</span>${esc(it.name)}</li>`).join("")
+    : `<li class="empty">${keys.length ? "Nog geen liederen" : "Nog geen verbinding met ProPresenter of de Voordienst app"}</li>`;
   $("#songWinSrc").textContent = keys.length ? (cur.label.startsWith("ProPresenter") && songs.pp?.checked ? "bijgewerkt " + songs.pp.checked
     : songs.voordienst?.checked ? "bijgewerkt " + songs.voordienst.checked : "") : "Instellen via het tandwiel";
   const nowEl = $("#songWinList li.now");
@@ -6008,7 +5980,6 @@ const TIPS = {
   padPanOnly: { t: "Pan only", d: "De linker stick draait alleen links/rechts; omhoog/omlaag doet niets. Geldt voor alle camera's op dit scherm. Niet beschikbaar zolang <i>Gescheiden sticks</i> aan staat." },
   padInvY: { t: "Tilt omkeren", d: "Stick omhoog = camera omlaag (met <i>Gescheiden sticks</i>: de rechter stick). Niet beschikbaar zolang <i>Pan only</i> aan staat." },
   padMax: { t: "Max. pan/tilt-snelheid", d: "Snelheid als je de linker stick helemaal duwt (4–24). Geldt voor dit scherm." },
-  padProf: { t: "Profiel", d: "Welk gebruikersprofiel dit scherm gebruikt: knoppenindeling, sticks, snelheden en weergave horen erbij. Hetzelfde als de avatar rechtsboven." },
   profBtn: { t: "Profiel", d: "Wie bedient er? Kies je profiel; je knoppen, sticks, snelheden, tegelgrootte, labels en thema horen erbij. Hier maak je ook een nieuw profiel." },
   padMap: { t: "Knoppenindeling", d: "Geef elke knop van de controller een eigen functie, per profiel." },
   padCal: { t: "Sticks afstellen", d: "Per stick de dode zone, het maximum en de curve (Direct = standaard, Geleidelijk, Vertraagd of een eigen curve) instellen, met de stand van de stick live erbij. Hoort bij het actieve profiel en geldt op alle schermen." },
@@ -6102,15 +6073,14 @@ const TOUR_STEPS = [
   { target: ["#btnCal"], title: ic("sticks") + " Sticks afstellen", text: () => `<p>Reageert een stick te snel, te traag of kruipt de camera als je hem loslaat? In <b>Sticks afstellen</b> stel je per stick de <b>dode zone</b>, het <b>maximum</b> en de <b>curve</b> in: <i>Direct</i> (standaard), <i>Geleidelijk</i> en <i>Vertraagd</i> (fijner rond het midden) of <i>Eigen</i> met twee punten die je versleept. Je ziet live waar de stick staat.</p><p>Met <b>Kopieer naar … stick</b> zet je dezelfde afstelling op de andere stick; dat hoeft niet, elke stick mag anders. De afstelling hoort bij het <b>actieve knoppenprofiel</b>: wissel je van profiel, dan wisselen de sticks mee. <i>Zachte beweging</i> werkt er nog bovenop.</p>` },
   { target: ["#ctrlCamBox"], title: ic("camera") + " Welke camera bestuurt de bediening?", text: () => `<p>Bovenaan de bediening staat <b>Bestuurt</b>. Bij het opstarten staat <b>Automatisch</b> aan: de bediening volgt dan de camera van de Xbox-controller. Wisselt de controller mee, dan schakelt hij naar de camera die je aanklikt.</p><p>Tik op <b>Cam 1</b>, <b>Cam 2</b>, … en de bediening blijft op die camera, ook als je een preset op een andere camera kiest. Nog een keer tikken of <b>Automatisch</b> = weer automatisch. Geldt voor dit scherm.</p>` },
   { target: ["#padCamBox"], title: ic("gamepad") + " Welke camera bestuurt de controller?", text: () => `<p>Bij <b>Bestuurt</b> staat een knop per camera: <b>Cam 1</b>, <b>Cam 2</b>, … Tik je erop, dan blijft de Xbox-controller op die camera (indigo), ook als je op het scherm een andere camera, tegel of tabblad aanklikt. Nog een keer tikken = weer los: staat er geen knop aan, dan volgt de controller de camera die je op het scherm kiest.</p><p>Met D-pad ←/→ wissel je in de vaste stand alleen de controllercamera. Geldt voor dit scherm.</p>` },
-  { target: ["#padProfCard"], parent: "label", title: "Profiel", text: () => `<p>Dit is hetzelfde <b>gebruikersprofiel</b> als rechtsboven in de kop. De knoppenindeling en de sticksafstelling horen bij het profiel; elk scherm onthoudt welk profiel het gebruikt.</p>` },
   { target: ["#btnMap2"], title: "Knoppenindeling", text: () => `<p>Wil je andere knoppen? Hier geef je elke controllerknop een eigen functie. Je kunt ook een <b>nieuw profiel</b> maken (begint als kopie), en profielen hernoemen of verwijderen.</p>` },
   { target: ["#followWrap"], title: ic("link") + " Remote control: meewisselen", text: () => `<p>Staat de schakelaar aan (tegel indigo), dan wisselt dit scherm mee als op een ander scherm of met de controller een andere camera gekozen wordt.</p>
       <p>Het bolletje is <b>groen</b> zolang de verbinding met de app goed is.</p>` },
   { target: ["#ytWrap"], title: ic("tv") + " YouTube-livestream", text: () => `<p>De app kijkt elke minuut of het ingestelde kanaal live is. De knop wordt dan rood (<b>LIVE</b>) en de stream verschijnt in een klein venster.</p>
       <p>In dit menu: venster tonen/verbergen (<kbd>Y</kbd>), grootte, automatisch plaatsen, geluid, automatisch openen, nu controleren en het <b>kanaal instellen</b> (kan altijd, ook tijdens een stream). Weet je het kanaal-ID niet, dan opent <b>Kanaal-ID opzoeken op YouTube</b> in dat venster de pagina waar het staat.</p>
       <p>Het venster kun je slepen aan de titelbalk en groter maken met de hoek rechtsonder. Starten en stoppen van de stream gebeurt buiten deze app.</p>` },
-  { target: ["#btnSongBar", "#btnPad"], title: ic("music") + " Liederenvenster", text: () => `<p>Is ProPresenter of de Voordienst app gekoppeld, dan staat hier het nummer dat <b>nu op het scherm</b> staat. Klik erop (of toets <kbd>${esc(keyLabel(keyOf("songs")))}</kbd>) voor een klein venster met <b>Nu</b>, <b>Hierna</b> en de hele playlist.</p><p>Net als het YouTube-venster kun je het verslepen aan de titelbalk en groter maken met het hoekje rechtsonder; elk scherm onthoudt zijn eigen plek. Met ⇄ wissel je tussen ProPresenter en de Voordienst app. Koppelen doe je via <b>Menu → Instellingen → ${ic("music")} Liederen</b>.</p>` },
-  { target: ["#btnProf"], title: ic("user") + " Wie bedient er?", text: () => `<p>Iedereen kan een eigen <b>profiel</b> hebben. Daarbij horen de knoppenindeling, sticks afstellen, snelheden, acceleratie, de Xbox-opties, tegelgrootte, labels en licht/donker. Camera's en presets zijn voor iedereen gelijk.</p>
+  { target: ["#btnSongBar", "#btnPad"], title: ic("music") + " Liederenvenster", text: () => `<p>Is ProPresenter of de Voordienst app gekoppeld, dan staat hier het nummer dat <b>nu op het scherm</b> staat. Klik erop (of toets <kbd>${esc(keyLabel(keyOf("songs")))}</kbd>) voor een klein venster met de hele playlist; het nummer dat nu speelt is groen.</p><p>Net als het YouTube-venster kun je het verslepen aan de titelbalk en groter maken met het hoekje rechtsonder; elk scherm onthoudt zijn eigen plek. Met ⇄ wissel je tussen ProPresenter en de Voordienst app. Koppelen doe je via <b>Menu → Instellingen → ${ic("music")} Liederen</b>.</p>` },
+  { target: ["#btnProf"], title: ic("user") + " Wie bedient er?", text: () => `<p>Iedereen kan een eigen <b>profiel</b> hebben. Daarbij horen de knoppenindeling, sticks afstellen, snelheden, acceleratie, de Xbox-opties, tegelgrootte, labels en licht/donker. Camera's, presets en de instellingen voor persoon volgen zijn voor iedereen gelijk.</p>
     <p>Zijn er meerdere profielen, dan vraagt de app bij het opstarten wie er bedient. Hier wissel je later van profiel, maak je een <b>nieuw profiel</b> (kopie of leeg) of zet je de vraag bij het opstarten uit.</p>` },
   { target: ["#wsWrap"], title: ic("pin") + " Workspaces", text: () => `<p>Een workspace is een aparte set camera's, presets, foto's, sneltoetsen, profielen en YouTube-kanaal, bijvoorbeeld per locatie.</p>
       <p>Hier wissel je van workspace (geldt voor alle schermen), maak je een nieuwe (leeg of als kopie) en beheer je ze.</p>` },
