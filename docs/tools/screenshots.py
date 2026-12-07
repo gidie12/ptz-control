@@ -148,6 +148,10 @@ with sync_playwright() as p:
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnBackup"); pg.wait_for_timeout(600); pg.locator("#dlgBackup").evaluate("d => d.scrollTop = 99999"); pg.wait_for_timeout(200)
     pg.screenshot(path=f"{OUT}/automatische-back-up.png"); pg.click("#bkClose")
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnKeys"); pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/sneltoetsen.png"); pg.click("#keysCancel")
+    # 🧑 gebruikersprofielen: keuzescherm bij het opstarten, menu in de kop, nieuw profiel
+    pg.evaluate("profPickOpen()"); pg.wait_for_timeout(400); pg.locator("#dlgProfPick").screenshot(path=f"{OUT}/profiel-kiezen.png"); pg.click("#ppGo")
+    pg.click("#btnProf"); pg.wait_for_timeout(300); pg.screenshot(path=f"{OUT}/profiel-menu.png", clip={"x": 840, "y": 0, "width": 600, "height": 420}); pg.keyboard.press("Escape")
+    pg.evaluate("profEditOpen(null)"); pg.fill("#peName", "Pieter"); pg.wait_for_timeout(300); pg.locator("#dlgProfEdit").screenshot(path=f"{OUT}/profiel-nieuw.png"); pg.click("#peCancel")
     pg.click("#btnMap2"); pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/knoppenindeling.png"); pg.click("#btnMapClose")
     pg.click("#btnCal"); pg.wait_for_timeout(400); pg.locator("#dlgCal").screenshot(path=f"{OUT}/sticks-afstellen.png"); pg.click("#calClose")
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnBackup"); pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/back-up.png"); pg.keyboard.press("Escape")

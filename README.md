@@ -146,7 +146,7 @@ Waar je in het menu bent, zie je op de monitor van de videomixer (de app toont g
 
 ## Tegels instellen
 Boven het presetraster: **Tegels − 12 +** bepaalt hoeveel presettegels je per camera ziet (90–99 worden overgeslagen),
-**Grootte** de tegelgrootte (traploos: de tegels worden precies zo breed als de waarde naast de schuif, in *Alle camera's* iets kleiner; bij grote tegels kan rechts in een kolom wat ruimte overblijven; op volledig scherm worden ze zo nodig kleiner, zodat ze nooit onder de onderrand doorlopen). Beide worden automatisch opgeslagen en gelden op elk scherm. Staan er presets met een naam of
+**Grootte** de tegelgrootte (traploos: de tegels worden precies zo breed als de waarde naast de schuif, in *Alle camera's* iets kleiner; bij grote tegels kan rechts in een kolom wat ruimte overblijven; op volledig scherm worden ze zo nodig kleiner, zodat ze nooit onder de onderrand doorlopen). Het aantal tegels wordt automatisch opgeslagen en geldt op elk scherm; de grootte hoort bij het [gebruikersprofiel](#gebruikersprofielen). Staan er presets met een naam of
 foto buiten beeld, dan zie je een melding; klik erop om ze te tonen.
 
 ## Back-up van presets en camera-instellingen
@@ -285,11 +285,22 @@ In het presetvenster (✎) kies je per preset bij **Focus bij oproepen**: *Zoals
 
 ![Camera's instellen](docs/screenshots/cameras.png)
 
+## Gebruikersprofielen
+Iedereen die bedient kan een eigen **profiel** hebben. Daarbij horen: de **knoppenindeling** en **sticks afstellen** van de Xbox-controller, de **snelheden** en **acceleratie** van de bediening, **Zachte beweging**, **Pan only**, **Gescheiden sticks**, **Tilt omkeren** en max. snelheid, en de weergave: **tegelgrootte**, **labels** op de tegels en **licht/donker**. Camera's, presets, de videomixer, liederen en alle andere instellingen zijn voor iedereen gelijk.
+
+Zijn er meerdere profielen, dan vraagt de app bij het opstarten **Wie bedient er vandaag?**. Tik op je naam en op *Doorgaan* (Esc = het laatst gebruikte profiel). Vink je *Niet meer vragen op dit scherm* aan (staat standaard uit), dan start dit scherm voortaan met het laatst gebruikte profiel. Je naam staat rechtsboven in de kop: daar wissel je van profiel, maak je een **nieuw profiel**, bewerk je naam en kleur, of zet je *Vragen bij start* weer aan.
+
+Een **nieuw profiel** krijgt een naam en een kleur (de avatar toont de initialen). Kies of het begint als **kopie** van het huidige profiel (zelfde knoppen, sticks, snelheden en weergave) of **leeg** (alles standaard). De profielen staan in `cameras.json` (per workspace, ook in de back-up), dus elk scherm kent dezelfde profielen en je instellingen gaan mee naar een ander scherm. Elk scherm onthoudt welk profiel het gebruikt. De bestaande knoppenprofielen zijn de gebruikersprofielen geworden, met dezelfde naam. Zolang je in zo'n bestaand profiel niets wijzigt, gebruikt elk scherm zijn eigen oude instellingen; bij de eerste wijziging worden die van dat scherm de instellingen van het profiel.
+
+<img src="docs/screenshots/profiel-kiezen.png" width="460" alt="Wie bedient er vandaag?"> <img src="docs/screenshots/profiel-nieuw.png" width="380" alt="Nieuw profiel">
+
+![Profiel wisselen in de kop](docs/screenshots/profiel-menu.png)
+
 ## Xbox-controller
 Verbind de controller via Bluetooth of USB met de computer (of iPad/tablet) waarop de bediening open staat en druk op een knop.
 De controllerstatus staat in de Xbox-kaart in de zijbalk (groen *Verbonden*). Het **Menu** rechtsboven bevat Sneltoetsen, Volledig scherm, Back-up, Camera's, Videomixer (MIDI), Presetaantal testen, OSD-menu camera, Oefenstand, Activiteitenlog, Toegang (pincode), Tabletweergave, thema, Rondleiding, Op updates controleren en afsluiten. Zachte beweging, tilt omkeren en max. snelheid staan in de zijbalk onder de camerabediening.
 
-**Knoppenprofielen (per persoon):** in de Xbox-kaart kies je bij *Knoppenprofiel* welke knoppenindeling deze controller gebruikt. In *Knoppenindeling instellen…* maak je een nieuw profiel (begint als kopie van het huidige), hernoem of verwijder je het. Elk scherm onthoudt zelf welk profiel actief is; de profielen staan in de back-up.
+**Profiel:** de knoppenindeling hoort bij het gebruikersprofiel (zie [Gebruikersprofielen](#gebruikersprofielen)). In de Xbox-kaart en in *Knoppenindeling instellen…* kies je ook het profiel; dat is hetzelfde profiel als rechtsboven in de kop.
 
 **Welke camera de controller bestuurt** kies je in de Xbox-kaart bij **Bestuurt**: een knop per camera, **Cam 1**, **Cam 2**, … (zoveel als er camera's zijn; de naam zie je als je de muis erop houdt). Standaard staat er geen knop aan: de controller bedient de camera die je op het scherm kiest (tabblad, kolomkop, tegel, sneltoets of *Meewisselen*). Tik je op een camera, dan blijft de controller op die camera (nog een keer tikken = weer los), ook als je daarna op het scherm een andere camera kiest of een preset van een andere camera aanklikt. De **camerabediening springt mee** naar de camera die je aan de controller koppelt, en schermen met *Meewisselen* aan ook. Nog sneller tijdens de dienst: zet in **Menu → Instellingen → Weergave** de schakelaar **Xbox-knop** aan (per apparaat, standaard uit). Dan krijgt elke kolomkop een **controllerknopje** (tik = vast op die camera, nog een keer = weer meewisselen). Welke camera vast staat, zie je aan de indigo knop bij *Bestuurt* (en, met *Xbox-knop* aan, aan het indigo knopje in die kolomkop). De presetknoppen, home, volgen en *Alles stoppen* op de controller gaan dan ook naar die camera, en met D-pad ←/→ wissel je de controllercamera (de bediening gaat mee). Elk scherm onthoudt zijn eigen keuze.
 
@@ -313,7 +324,7 @@ De controllerstatus staat in de Xbox-kaart in de zijbalk (groen *Verbonden*). He
 - **Dode zone** (0–40%, standaard 18%; rechter stick als focus 35%, met *Gescheiden sticks* (tilt) 18% zolang je hem niet zelf afstelt): zo ver kun je duwen zonder dat de camera beweegt. Handig als een stick niet precies in het midden terugveert en de camera gaat kruipen.
 - **Maximaal** (50–100%): hoeveel van de topsnelheid je krijgt als je de stick helemaal duwt.
 - **Curve**: *Direct* (recht evenredig, de standaard), *Geleidelijk* (fijner rond het midden; was tot v1.0.49 de standaard), *Vertraagd* (nog fijner rond het midden) of *Eigen*: sleep de twee punten in de grafiek (of gebruik de pijltjestoetsen op een punt).
-Links zie je live waar de stick staat (de stippellijn is de dode zone), rechts de grafiek *stickbeweging → camerabeweging*. *Zachte beweging* werkt er nog bovenop (dunne lijn in de grafiek). De afstelling hoort bij het **actieve knoppenprofiel** en geldt op alle schermen (per workspace, ook in de back-up): wissel je van profiel, dan wisselt de afstelling mee. Een nieuw profiel begint als kopie, ook van de sticks; een bestaand profiel dat je nog nooit hebt afgesteld gebruikt die van het standaardprofiel tot je hem aanpast. Zolang het venster open is, bestuurt de controller niets (een beweging die nog liep stopt meteen; dat geldt voor elk venster behalve het presetvenster en de vraag *Overschrijven?*). **Kopieer naar rechter/linker stick** zet de afstelling van de stick die je bekijkt (dode zone, maximum en curve) ook op de andere stick, na een bevestiging; dat hoeft niet, elke stick mag een eigen afstelling houden. *Standaard terugzetten* zet beide sticks terug (curve *Direct*). Een stick die je ooit zelf hebt afgesteld houdt zijn eigen curve.
+Links zie je live waar de stick staat (de stippellijn is de dode zone), rechts de grafiek *stickbeweging → camerabeweging*. *Zachte beweging* werkt er nog bovenop (dunne lijn in de grafiek). De afstelling hoort bij het **actieve profiel** en geldt op alle schermen (per workspace, ook in de back-up): wissel je van profiel, dan wisselt de afstelling mee. Een nieuw profiel begint als kopie, ook van de sticks; een bestaand profiel dat je nog nooit hebt afgesteld gebruikt die van het standaardprofiel tot je hem aanpast. Zolang het venster open is, bestuurt de controller niets (een beweging die nog liep stopt meteen; dat geldt voor elk venster behalve het presetvenster en de vraag *Overschrijven?*). **Kopieer naar rechter/linker stick** zet de afstelling van de stick die je bekijkt (dode zone, maximum en curve) ook op de andere stick, na een bevestiging; dat hoeft niet, elke stick mag een eigen afstelling houden. *Standaard terugzetten* zet beide sticks terug (curve *Direct*). Een stick die je ooit zelf hebt afgesteld houdt zijn eigen curve.
 
 <img src="docs/screenshots/sticks-afstellen.png" width="560" alt="Sticks afstellen">
 
@@ -394,7 +405,7 @@ De instellingen gelden voor alle schermen en worden per workspace en in de back-
 <img src="docs/screenshots/liederenvenster.png" width="720" alt="Liederenvenster"> <img src="docs/screenshots/liederen.png" width="720" alt="Liederen: ProPresenter"> <img src="docs/screenshots/voordienst-app.png" width="720" alt="Liederen: Voordienst app">
 
 ## Licht of donker
-De schakelaar onder *Weergave* in het menu (toont **Licht** of **Donker**) wisselt direct. Elk apparaat onthoudt zijn eigen keuze.
+De schakelaar onder *Weergave* in het menu (toont **Licht** of **Donker**) wisselt direct. De keuze hoort bij het [gebruikersprofiel](#gebruikersprofielen).
 
 De vormgeving volgt de huisstijl van de Voordienst app: lichtgrijze achtergrond met witte kaarten, één hoofdkleur (indigo) voor selectie en knoppen, een donkere kopbalk en het lettertype Inter (zonder internet valt de app terug op het systeemlettertype). Rood = LIVE/fout, groen = in orde, amber = let op, oranje = onderweg/oefenstand.
 

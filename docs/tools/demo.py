@@ -77,5 +77,9 @@ for ci, (cid, name, ps) in enumerate(cams):
 # 🎵 liederen: nep-ProPresenter (docs/tools/nep_propresenter.py, poort 50001) + nep-Voordienst app (nep_voordienst.py, poort 50020)
 cfg["liederen"] = {"pp": {"enabled": True, "host": "127.0.0.1", "port": 50001},
                    "voordienst": {"enabled": True, "url": "http://127.0.0.1:50020/api/liederen", "token": "test-token-123"}}
+# gebruikersprofielen (verzonnen namen) voor de avatar in de kop en het keuzescherm
+cfg["pad_std_color"] = "indigo"
+cfg["pad_profiles"] = [{"id": "marieke", "name": "Marieke", "color": "teal", "map": {}, "prefs": {"ptz#spPan": "6"}},
+                       {"id": "jeugddienst", "name": "Jeugddienst", "color": "koraal", "map": {}, "prefs": {}}]
 json.dump(cfg, open(out + "/cameras.json", "w"), indent=1)
 print("ok")

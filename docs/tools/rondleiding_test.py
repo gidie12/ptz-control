@@ -7,6 +7,8 @@ with sync_playwright() as p:
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("request", lambda r: cmds.append(r.url) if "/api/cmd" in r.url else None)
         pg.goto(os.environ.get("PTZ_URL", "http://127.0.0.1:8080") + "/"); pg.wait_for_timeout(1500)
+        if pg.is_visible("#dlgProfPick"):   # meer dan één gebruikersprofiel: eerst kiezen, daarna start de rondleiding
+            pg.click("#ppGo"); pg.wait_for_timeout(1200)
         assert pg.is_visible("#tourCard"), "tour niet gestart"
         n = pg.evaluate("TOUR_STEPS.length"); probs = []
         for i in range(n):
@@ -23,6 +25,7 @@ with sync_playwright() as p:
         print(vw, "steps", n, "open na einde:", pg.is_visible("#tour"), "tourDone:", pg.evaluate("localStorage.tourDone"), "cmds:", len(cmds), "errs:", errs)
         for x in probs: print("  PROBLEEM", x)
         pg.reload(); pg.wait_for_timeout(1500); print("  na herladen tour zichtbaar:", pg.is_visible("#tour"))
+        if pg.is_visible("#dlgProfPick"): pg.click("#ppGo"); pg.wait_for_timeout(300)
         pg.click("#btnPad"); pg.click("#miHelp"); pg.click("#btnTour"); pg.wait_for_timeout(400); print("  via menu gestart:", pg.is_visible("#tourCard"), pg.text_content("#tourCount"))
         pg.keyboard.press("Escape"); pg.wait_for_timeout(200); print("  Esc sluit:", not pg.is_visible("#tour"))
         pg.close()
