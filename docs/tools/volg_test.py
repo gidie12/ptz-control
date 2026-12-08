@@ -71,9 +71,11 @@ def scenario(name):
 
 
 def run(sc, fov=58.0, lat=0.45, deg_step=4.0, visca=True, fov_err=1.0, csign=1, secs=60, fps=8, max_speed=6,
-        seed=1, old=None, zoom=True, react=0.15):
+        seed=1, old=None, zoom=True, react=0.15, table=None, learned=None, out=None):
     """Eén run. old = module met een oude `PanController` (anders de huidige `PanFollower`).
-    visca=False: de camera geeft geen positie; zoom=False: wel de pan, niet de zoom; react = s tot de camera reageert."""
+    visca=False: de camera geeft geen positie; zoom=False: wel de pan, niet de zoom; react = s tot de camera reageert.
+    table = graden/s per stap (index = stap) i.p.v. deg_step × stap; learned = wat een vorige run leerde
+    (`PanFollower.learned()`); out = dict waar de regelaar in komt (om daarna `learned()` op te vragen)."""
     random.seed(seed)
     person = scenario(sc)
     cam = vel = 0.0
@@ -83,14 +85,17 @@ def run(sc, fov=58.0, lat=0.45, deg_step=4.0, visca=True, fov_err=1.0, csign=1, 
     if old:
         ctrl, target = old.PanController(max_speed=max_speed), None
     else:
-        ctrl = tracker.PanFollower(max_speed=max_speed)
+        ctrl = tracker.PanFollower(max_speed=max_speed, learned=learned)
+        if out is not None:
+            out["ctrl"] = ctrl
     st = {"n": 0, "out": 0, "lost": 0, "err": 0.0, "cmds": 0, "rev": 0}
     dt, t, next_det, next_poll = 0.01, 0.0, 0.0, 0.0
     while t < secs:
         now = CLK.t = 1000.0 + t
         while queue and queue[0][0] <= t:
             cur = queue.pop(0)[1]
-        vel += max(-90 * dt, min(90 * dt, cur * deg_step - vel))      # optrekken 90 graden/s²
+        speed = cur * deg_step if table is None else math.copysign(table[min(abs(cur), len(table) - 1)], cur)
+        vel += max(-90 * dt, min(90 * dt, speed - vel))      # optrekken 90 graden/s²
         cam += vel * dt
         x = 0.5 + (person(t) - cam) / fov
         hist.append((t, x))
@@ -145,6 +150,22 @@ def run(sc, fov=58.0, lat=0.45, deg_step=4.0, visca=True, fov_err=1.0, csign=1, 
             "omk": st["rev"] * 60 / secs, "cmd": st["cmds"] * 60 / secs, "lat": getattr(ctrl, "lat", None)}
 
 
+KERK = [0, 1.7, 2.2, 2.8, 4.2, 5.8, 7.6, 9.0, 10.5]   # graden/s per pan-stap (Camera 2, meetlog 6 dec 2026)
+
+
+def start_compare():
+    """Eerste 15 s na het starten: alles opnieuw leren tegen beginnen met wat een vorige keer geleerd is."""
+    print("\nEerste 15 s na het starten (stappen zoals in de kerk):")
+    for fov in (30, 10):
+        for sc in ("stap", "loopt"):
+            box = {}
+            run(sc, fov=fov, table=KERK, out=box)
+            mem = box["ctrl"].learned()
+            a = average(sc, fov=fov, table=KERK, secs=15)
+            b = average(sc, fov=fov, table=KERK, secs=15, learned=mem)
+            print("  %2d° %-6s opnieuw leren %s | onthouden %s" % (fov, sc, cell(a), cell(b)))
+
+
 def average(sc, old=None, **kw):
     rs = [run(sc, seed=s, old=old, **kw) for s in (1, 2, 3)]
     return {k: sum(r[k] for r in rs) / len(rs) for k in ("buiten", "kwijt", "afw", "omk", "cmd")}
@@ -174,7 +195,10 @@ def main():
              ("30°, beeldhoek 60% te breed geschat", {"fov": 30, "fov_err": 1.6}),
              ("30°, camera telt andersom", {"fov": 30, "csign": -1}),
              ("30°, camera 1,7°/s per stap", {"fov": 30, "deg_step": 1.7}),
-             ("30°, camera 8°/s per stap", {"fov": 30, "deg_step": 8.0})]
+             ("30°, camera 8°/s per stap", {"fov": 30, "deg_step": 8.0}),
+             # gemeten in de kerk (meetlog dec 2026): de stappen lopen niet gelijk op
+             ("15°, stappen zoals in de kerk", {"fov": 15, "table": KERK}),
+             ("15°, kerk, volgsnelheid 8", {"fov": 15, "table": KERK, "max_speed": 8})]
     head = "buiten kwijt   afw omk/m cmd/m"
     print("%-36s %-9s %s%s" % ("situatie", "scenario", head, "   | oud: " + head if old else ""))
     tot = {"nieuw": [0.0] * 4, "oud": [0.0] * 4}
@@ -204,6 +228,7 @@ def main():
               "MISLUKT: regelaar slechter dan de drempels (buiten <= %(buiten)d%%, kwijt <= %(kwijt)d%%, "
               "omkeringen <= %(omk)d/min)" % CHECK)
         sys.exit(0 if ok else 1)
+    start_compare()
 
 
 if __name__ == "__main__":

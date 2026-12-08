@@ -144,6 +144,41 @@ check("vingerafdruk van het gezicht staat nergens in de status", all("face_refs"
 c = T.PanFollower(); c.lat = 0.81
 c.set_tune({"speed": 1.5}); check("set_tune (andere schuif) laat de gemeten vertraging staan", c.lat == 0.81)
 c.set_tune({"speed": 1.5, "lead": 0.6}); check("set_tune (lead) zet de vertraging", c.lat == 0.6)
+
+# 7. draairichting en -snelheid onthouden (meetlog uit de kerk: opnieuw leren na elke herstart kostte tot minuten)
+check("norm_learned: onzin wordt None", T.norm_learned({"sign": 0, "gain": 1}) is None and T.norm_learned("x") is None)
+lr = T.norm_learned({"sign": -1, "gain": 0.4, "spd": {"1": 1.7, "6": 7.6, "99": 3, "x": 1}})
+check("norm_learned: alleen geldige stappen", lr == {"sign": -1, "gain": 0.4, "spd": {1: 1.7, 6: 7.6}})
+c = T.PanFollower(learned=lr)
+check("onthouden: telrichting en snelheid meteen bekend", c.sign == -1 and c.gain_known and c.from_memory)
+c.fov_known, c.fov = True, 10.0
+check("tabel: gemeten stappen, daartussen recht", abs(c.deg(1) - 1.7) < 1e-6 and abs(c.deg(6) - 7.6) < 1e-6
+      and abs(c.deg(-3) + (1.7 + (7.6 - 1.7) * 2 / 5)) < 1e-6)
+check("learned(): terug zoals opgeslagen", c.learned() == {"sign": -1, "gain": 0.4, "spd": {"1": 1.7, "6": 7.6}})
+c2 = T.PanFollower()
+check("zonder geheugen: voorzichtig beginnen", not c2.gain_known and c2.learned() is None)
+# per stap leren: 1 s lang stap 3, camera draait 2,8 graden/s
+c3 = T.PanFollower(learned={"sign": 1, "gain": 1.0})
+c3.sent_log = [(0.0, 3)]
+c3.observe([(0.0, 0)], 0)
+for i in range(1, 30):
+    c3.observe([(i * 0.3, round(i * 0.3 * 2.8 * T.COUNTS_PER_DEG))], None)
+check("per stap geleerd: stap 3 ≈ 2,8 graden/s", abs(c3.spd.get(3, 0) - 2.8) < 0.1)
+# tracker: start met settings['learned'], forget_learned wist het
+t, st7 = mk(lambda a, g: None, learned={"sign": 1, "gain": 0.5, "spd": {"2": 2.0}}); t.start(); time.sleep(0.4)
+check("tracker: begint met onthouden waarden (meas.mem)", t.ctrl.from_memory and st7[-1]["meas"]["mem"] is True)
+T.LEARNED["c"] = {"sign": 1}
+t.forget_learned()
+check("forget_learned: opnieuw meten", not t.ctrl.gain_known and t.ctrl.sign == 0 and "c" not in T.LEARNED
+      and st7[-1]["meas"]["mem"] is False)
+t.stop(); t.join(2)
+# meetlog: nieuwe kolommen (verstuurd, grens, tijden)
+pn = os.path.join(TMP, "volgen-nieuw.csv")
+Ln = T.TrackLog(pn); Ln.write("c", dict(d, sent=-2, limit="links", det_ms=152.4, proc_ms=21.6))
+row = open(pn, encoding="utf-8-sig").read().splitlines()[1].split(";")
+check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms", row[-4:] == ["-2", "links", "152", "22"])
+Ln.f.close()
+
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")

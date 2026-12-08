@@ -1963,6 +1963,7 @@
       <label for="tuFps" title="Hoe vaak per seconde de app kijkt. Hoger kost meer rekenkracht.">Detecties per seconde</label><input type="range" id="tuFps" data-k="fps" min="1" max="25" step="1" title="Hoe vaak per seconde de app kijkt. Hoger kost meer rekenkracht."><span id="tuFpsV"></span>
     </div>
     <div class="trkrow"><span class="trkhelp" id="trkTuneHelp" style="margin:0"></span><span style="flex:1"></span>
+      <button class="icon" id="trkLearnReset" type="button" data-tipk="trkLearn"><svg class="ic" data-i="refresh" aria-hidden="true"><use href="#i-refresh"/></svg> Draaisnelheid opnieuw meten</button>
       <button class="icon" id="trkLogDl" type="button" title="Meetlog van het volgen (CSV, opent in Excel): wat de app zag en deed, om af te stellen"><svg class="ic" data-i="download" aria-hidden="true"><use href="#i-download"/></svg> Meetlog</button>
       <button class="icon" id="trkTuneReset" title="Afstelling terug naar de standaard"><svg class="ic" data-i="reset" aria-hidden="true"><use href="#i-reset"/></svg> Standaard</button></div>
         </div>
@@ -3443,7 +3444,7 @@ function trkMeasRender(t) {
   el.classList.toggle("warn", !!t.guess);
   el.innerHTML = (t.guess ? `${ic("alert", "sm")} <b>Volgt op schatting</b> (${esc(t.guess)}): werkt, maar minder strak. ` : "")
     + `Gemeten: beeld loopt <b>${nl(m.lat, 2)} s</b> achter`
-    + (m.known ? ` · draaisnelheid <b>×${nl(m.gain, 2)}</b>` : " · draaisnelheid nog niet gemeten (begint voorzichtig)")
+    + (m.known ? ` · draaisnelheid <b>×${nl(m.gain, 2)}</b>${m.mem ? " (onthouden)" : ""}` : " · draaisnelheid nog niet gemeten (begint voorzichtig)")
     + (m.pos ? ` · beeldhoek <b>${nl(m.fov, 0)}°</b> · positie via VISCA` : "");
 }
 /* Meetlog downloaden: eerst kijken of er al een is (anders een mislukte download zonder uitleg) */
@@ -3687,6 +3688,13 @@ function tcPtDel(i) {
   });
 })();
 $("#trkLogDl").onclick = trkLogDownload;
+$("#trkLearnReset").onclick = async () => {
+  const cam = camById(trkCamId);
+  if (!cam || !await askConfirm(`Draaisnelheid en draairichting van ${cam.name || "deze camera"} vergeten en opnieuw meten? Doe dit als de camera vervangen of anders opgehangen is. Tot hij gemeten is, draait hij voorzichtig.`,
+    { title: "Opnieuw meten", yes: "Opnieuw meten" })) return;
+  const r = await post("/api/track/learned", { cam: cam.id });
+  toast(r && r.ok ? "Wordt opnieuw gemeten zodra de camera volgt" : (r && r.error) || "Mislukt");
+};
 $("#trkTuneReset").onclick = () => trkTuneSave(true);
 // 🧑 oranje lijnen gekoppeld (op verzoek, 6 dec 2026: "kader gelijk lopen dus gekoppeld"): sleep je er één, dan loopt de
 // andere even ver mee aan de andere kant van de witte lijn; de witte lijn verschuiven neemt het hele kader mee.
@@ -5962,6 +5970,7 @@ const TIPS = {
   focus_near: { t: "Focus dichtbij", d: "Stelt scherp op iets dichterbij zolang je de knop vasthoudt. Draait de autofocus het terug, zet dan eerst <i>AF hand</i>.", keys: ["focus_near"] },
   af_on: { t: "AF auto", d: "Autofocus aan: de camera stelt zelf steeds opnieuw scherp." },
   af_off: { t: "AF hand", d: "Handmatige focus: de scherpte blijft staan. Bijstellen met <i>Focus ver</i> en <i>Focus dichtbij</i>." },
+  trkLearn: { t: "Draaisnelheid opnieuw meten", d: "De app onthoudt per camera hoe snel en welke kant hij draait, zodat volgen na een herstart meteen goed werkt. Vergeet dit en meet opnieuw, bijvoorbeeld na het vervangen of anders ophangen van de camera." },
   trkLink: { t: "Lijnen gekoppeld", d: "Aan: sleep je één oranje lijn, dan loopt de andere even ver mee aan de andere kant van de witte lijn. Uit: elke lijn apart." },
   af_push: { t: "One-push", d: "Stelt één keer automatisch scherp en schakelt daarna over op <i>AF handmatig</i>: de focus blijft staan. Handig als AF blijft zoeken." },
   track: { t: "Persoon volgen", d: "De camera draait automatisch mee met de spreker (alleen links/rechts; hoogte en zoom blijven staan). Handbediening, home of een preset zet volgen weer uit.", keys: ["track"] },

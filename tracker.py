@@ -510,7 +510,9 @@ def norm_limits(v):
 WIDE_FOV = max(5.0, _envf("PTZ_TRACK_FOV", 58.0))          # horizontale beeldhoek helemaal uitgezoomd (graden)
 ZOOM_RATIO = max(1.01, _envf("PTZ_TRACK_ZOOMX", 20.0))      # optische zoom (20x); de beeldhoek loopt gelijkmatig terug
 COUNTS_PER_DEG = max(0.1, _envf("PTZ_TRACK_CPD", 14.4))    # VISCA-pantellen per graad (0x0990 tellen = 170 graden)
-DEG_PER_STEP = max(0.1, _envf("PTZ_TRACK_DEGSTEP", 4.0))   # graden/s per pan-snelheidsstap, als beginwaarde: wordt gemeten
+# graden/s per pan-snelheidsstap, als beginwaarde: wordt gemeten. Meetlog uit de kerk (nov/dec 2026): de camera's
+# draaien 1–1,7 graden/s per stap (eerst stond hier 4, de aanname van Churchfront)
+DEG_PER_STEP = max(0.1, _envf("PTZ_TRACK_DEGSTEP", 1.5))
 
 
 def fov_of(zoom, zoom_max=16384):
@@ -615,7 +617,30 @@ class CameraPoller(threading.Thread):
 
 
 # ---------------------------------------------------------------- pan-regelaar
-GAINS = {}   # cam_id -> gemeten (echte snelheid ÷ gevraagde snelheid), onthouden tot de app stopt
+LEARNED = {}   # cam_id -> wat de regelaar over de camera leerde (`PanFollower.learned()`); de server bewaart het
+
+
+def norm_learned(v):
+    """Geleerde draairichting en -snelheid van een camera (uit cameras.json): {sign, gain, spd: {stap: graden/s}}
+    of None als er niets bruikbaars in staat."""
+    if not isinstance(v, dict):
+        return None
+    try:
+        sign = int(v.get("sign") or 0)
+        gain = float(v.get("gain") or 0)
+    except (TypeError, ValueError):
+        return None
+    if sign not in (-1, 1) or not 0.05 <= gain <= 3.0:
+        return None
+    spd = {}
+    for k, d in (v.get("spd") or {}).items() if isinstance(v.get("spd"), dict) else ():
+        try:
+            k, d = int(k), float(d)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= k <= 24 and 0.05 <= d <= 120:
+            spd[k] = round(d, 3)
+    return {"sign": sign, "gain": round(gain, 3), "spd": spd}
 
 
 class PanFollower:
@@ -642,12 +667,24 @@ class PanFollower:
     MIN_DEAD = 0.07    # kleinste dode zone (deel van het beeld): zo ver mag hij altijd wiegen zonder dat de camera jaagt
     CAREFUL = 2        # hoogste snelheidsstap zolang de echte snelheid nog niet gemeten is
 
-    def __init__(self, max_speed=6, tune=None, gain=None):
+    def __init__(self, max_speed=6, tune=None, gain=None, learned=None):
         self.max_speed = max(1, int(max_speed))
         self.gain = float(gain) if gain else 1.0   # echte snelheid ÷ gevraagde (DEG_PER_STEP per stap)
         self.gain_known = bool(gain)
         self.sign = 0          # telt de camera op (+1) of af (−1) bij commando rechts? 0 = (nog) onbekend
         self._votes = 0
+        # gemeten graden/s per snelheidsstap (alleen met positie): de stappen van een PTZ-camera lopen niet
+        # gelijk op (meetlog uit de kerk: stap 1 ≈ 1,7 en stap 6 ≈ 7,6 graden/s)
+        self.spd = {}
+        self.from_memory = False   # begonnen met wat een vorige keer geleerd is
+        lr = norm_learned(learned)
+        if lr:
+            # onthouden van een vorige keer: meteen goed beginnen. Eén stem, zodat een omgedraaide camera na
+            # een paar metingen (~1 s) toch de juiste telrichting krijgt
+            self.sign, self._votes = lr["sign"], lr["sign"]
+            self.gain, self.gain_known = lr["gain"], True
+            self.spd = dict(lr["spd"])
+            self.from_memory = True
         self.fov = WIDE_FOV
         self.fov_known = False # is de zoom (dus de beeldhoek) ooit gelezen? Zo niet: positie niet bruikbaar
         self.sent = 0          # laatst gegeven snelheidsstap, met teken
@@ -717,6 +754,66 @@ class PanFollower:
                 seen = abs(moved) / abs(asked)
                 self.gain += (max(0.1, min(3.0, seen)) - self.gain) * 0.25
                 self.gain_known = True
+                steps = self._steps(last[0] - self.REACT, t - self.REACT)
+                if len(steps) == 1 and steps[0]:
+                    # de hele tijd dezelfde stap: dan is dit de snelheid van precies die stap
+                    k, d = abs(steps[0]), max(0.05, min(120.0, abs(moved) / dt))
+                    self.spd[k] = d if k not in self.spd else self.spd[k] + (d - self.spd[k]) * 0.25
+
+    def _steps(self, t0, t1):
+        """Welke snelheidsstappen er tussen t0 en t1 gevraagd zijn."""
+        out, log = [], self.sent_log
+        for i, (at, step) in enumerate(log):
+            end = log[i + 1][0] if i + 1 < len(log) else t1
+            if min(t1, end) > max(t0, at) and step not in out:
+                out.append(step)
+        return out
+
+    def _table(self):
+        """Graden/s per stap 0..max als oplopende lijst. Gemeten stappen uit `spd`, daartussen rechte stukken,
+        erbuiten naar verhouding van de dichtstbijzijnde meting; zonder metingen (of zonder positie, dan zit de
+        zoom in `gain`) gewoon DEG_PER_STEP × gain per stap."""
+        n = max(self.max_speed, 1)
+        base = [DEG_PER_STEP * max(0.05, self.gain) * s for s in range(n + 1)]
+        known = sorted(k for k in self.spd if k <= n) if self.uses_position() else []
+        if not known:
+            return base
+        out = [0.0]
+        for s in range(1, n + 1):
+            lo = max((k for k in known if k <= s), default=None)
+            hi = min((k for k in known if k >= s), default=None)
+            if lo == s:
+                v = self.spd[s]
+            elif lo is not None and hi is not None:
+                v = self.spd[lo] + (self.spd[hi] - self.spd[lo]) * (s - lo) / (hi - lo)
+            else:
+                k = lo if lo is not None else hi
+                v = self.spd[k] * s / k
+            out.append(max(v, out[-1] + 0.01))   # oplopend houden (nodig om terug te rekenen)
+        return out
+
+    def deg(self, step):
+        """Graden/s bij een snelheidsstap (met teken)."""
+        tab = self._table()
+        a = min(abs(int(step)), len(tab) - 1)
+        return tab[a] if step >= 0 else -tab[a]
+
+    def _asked_deg(self, t0, t1):
+        """Hoeveel graden er tussen t0 en t1 gevraagd is (met teken)."""
+        total, log = 0.0, self.sent_log
+        for i, (at, step) in enumerate(log):
+            start = max(t0, at)
+            end = min(t1, log[i + 1][0] if i + 1 < len(log) else t1)
+            if end > start and step:
+                total += self.deg(step) * (end - start)
+        return total
+
+    def learned(self):
+        """Wat de regelaar over deze camera weet, om te onthouden (alleen echt gemeten, met positie)."""
+        if not (self.sign and self.gain_known and self.uses_position()):
+            return None
+        return {"sign": self.sign, "gain": round(self.gain, 3),
+                "spd": {str(k): round(v, 3) for k, v in sorted(self.spd.items())}}
 
     def _cam_rate(self, now, polls):
         """Hoe snel de camera draaide (beeldbreedte/s) toen het beeld van nu gemaakt werd."""
@@ -734,13 +831,12 @@ class PanFollower:
         for at, s in self.sent_log:       # geen meting: wat we zelf vroegen
             if at <= ta - self.REACT:
                 step = s
-        return step * DEG_PER_STEP * self.gain / self.fov
+        return self.deg(step) / self.fov
 
     def _cam_shift(self, now, polls):
         """Hoeveel de camera gedraaid is (beeldbreedtes) sinds het beeld van nu gemaakt werd. Het beeld loopt
         achter: zonder dit stuurt de regelaar op waar de persoon WAS en schiet hij voorbij (slingeren)."""
         ta = now - self.lat
-        per_step = DEG_PER_STEP * self.gain / self.fov
         if self.uses_position() and polls and now - polls[-1][0] < 0.5 and polls[0][0] <= ta:
             pan_then = polls[0][1]
             for (t0, p0), (t1, p1) in zip(polls, polls[1:]):
@@ -751,8 +847,8 @@ class PanFollower:
                 pan_then = polls[-1][1]
             turned = self.sign * (polls[-1][1] - pan_then) / (COUNTS_PER_DEG * self.fov)
             # na de laatste meting: wat we zelf vroegen
-            return turned + self._asked(polls[-1][0] - self.REACT, now - self.REACT) * per_step
-        return self._asked(ta - self.REACT, now - self.REACT) * per_step
+            return turned + self._asked_deg(polls[-1][0] - self.REACT, now - self.REACT) / self.fov
+        return self._asked_deg(ta - self.REACT, now - self.REACT) / self.fov
 
     def _measure(self, now, x, polls):
         """Eens per seconde, over de laatste 2,5 s: hoeveel loopt het beeld achter, en (zonder camerapositie) hoe
@@ -927,8 +1023,9 @@ class PanFollower:
         # gevraagde camerasnelheid (beeldbreedte/s): zijn eigen snelheid plus een zachte trek naar de
         # doelpositie (harder bij de rand). Optrekken begrensd, zodat een beweging rustig begint.
         k = self.k
-        per_step = DEG_PER_STEP * max(0.05, self.gain) / self.fov      # beeldbreedte/s per snelheidsstap
+        tab = [d / self.fov for d in self._table()]                # beeldbreedte/s per snelheidsstap
         top = self.max_speed if self.gain_known else min(self.max_speed, self.CAREFUL)
+        top = min(top, len(tab) - 1)
         if self.panning:
             kp = min(2.5, min(1.6, self.CORRECTION * k) * (1 + 1.5 * urgency))
             # trek naar de doelpositie volgens de curve (standaard = recht evenredig: kp · ex)
@@ -939,10 +1036,14 @@ class PanFollower:
             prev = self.rate
             lim = decel if abs(want) < abs(prev) or want * prev < 0 else accel
             self.rate = prev + max(-lim, min(lim, want - prev))
-            self.rate = max(-top * per_step, min(top * per_step, self.rate))
+            self.rate = max(-tab[top], min(tab[top], self.rate))
         else:
             want = self.rate = 0.0
-        raw = self.rate / per_step
+        # gevraagde snelheid → (gebroken) stap, via de tabel: met gelijke stappen is dit rate / snelheid per stap
+        a = abs(self.rate)
+        j = next((i for i in range(1, len(tab)) if tab[i] >= a), len(tab) - 1)
+        frac = (j - 1) + (a - tab[j - 1]) / max(1e-9, tab[j] - tab[j - 1])
+        raw = frac if self.rate >= 0 else -frac
         a = abs(raw)
         keep = self.sent != 0 and (self.sent > 0) == (raw > 0)     # loopt al die kant op: niet meteen stoppen
         if a < (0.25 if keep else 0.5):
@@ -974,7 +1075,7 @@ class TrackLog:
     Nederlandstalige Excel direct in kolommen opent. Gaat door na een herstart van de app; na MAX_LINES regels
     (ruim 2,5 uur volgen met twee camera's) schuift het bestand door naar `<naam>.1.csv` en begint een nieuw."""
     COLS = ("tijd;klok;camera;x;afwijking;beeld_v;persoon_v;camera_v;gewenst_v;beeldhoek;gain;vertraging;stap;rand;"
-            "draait;box_links;box_rechts;positie")
+            "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms")
     HEAD = "\ufeff" + COLS + "\n"
     MAX_LINES = 150000
     RETRY = 30.0         # s wachten na een schrijffout (bestand open in Excel op Windows) voor we het opnieuw proberen
@@ -1027,7 +1128,9 @@ class TrackLog:
         row = ";".join([n(time.time(), 3), time.strftime("%H:%M:%S"), str(cam).replace(";", " "), n(d["x"], 3),
                         n(d["err"], 3), n(d["img_v"], 3), n(d["move"], 3), n(d["cam"], 3), n(d["want"], 3),
                         n(d["fov"], 1), n(d["gain"], 2), n(d["lat"], 2), str(int(d["step"])), n(d["urgency"], 2),
-                        str(int(d["panning"])), n(d["x1"], 3), n(d["x2"], 3), str(int(d["pos"]))]) + "\n"
+                        str(int(d["panning"])), n(d["x1"], 3), n(d["x2"], 3), str(int(d["pos"])),
+                        str(d.get("sent", "")), d.get("limit", ""), n(d.get("det_ms", 0), 0),
+                        n(d.get("proc_ms", 0), 0)]) + "\n"
         with self.lock:
             if self.failed_at is not None and clock() - self.failed_at < self.RETRY:
                 return
@@ -1076,6 +1179,7 @@ class CameraTracker(threading.Thread):
     PICK_WAIT = 20.0     # s zoeken naar een aangeklikte persoon voor we het opgeven
     GALLERY = 6          # beelden van het uiterlijk van de gevolgde persoon
     FACE_EVERY = 0.4     # s tussen gezichtscontroles tijdens het volgen (gezichten zoeken kost wat rekenkracht)
+    FACE_ALONE = 1.2     # … zolang hij de enige in beeld is en zijn kleding het bevestigt (scheelt rekenkracht)
     FACE_HOLD = 2.5      # s na de laatste herkenning: nog 'gezicht herkend', daarna 'op kleding'
     FACE_GALLERY = 4     # vingerafdrukken van het gezicht (het aangeklikte blijft, de rest zijn de nieuwste)
     # max. detecties per seconde (per camera): standaard 8, genoeg om een spreker te volgen en scheelt CPU/GPU
@@ -1093,7 +1197,7 @@ class CameraTracker(threading.Thread):
         tune = norm_tune(settings.get("tune"))
         self.invert = bool(settings.get("invert", False))
         self.zoom_max = settings.get("zoom_max") or 16384
-        self.ctrl = PanFollower(max_speed=settings.get("max_speed", 6), tune=tune, gain=GAINS.get(self.cam_id))
+        self.ctrl = PanFollower(max_speed=settings.get("max_speed", 6), tune=tune, learned=settings.get("learned"))
         self.MAX_FPS = tune["fps"]
         self.frame_cfg = norm_frame(settings.get("frame") or DEFAULT_FRAME)
         self.log = track_log(settings.get("log"))
@@ -1145,6 +1249,16 @@ class CameraTracker(threading.Thread):
             self.ctrl.set_tune(tune)
         with self.lock:
             self.MAX_FPS = tune["fps"]
+
+    def forget_learned(self):
+        """Draairichting en -snelheid opnieuw meten (op verzoek, bv. andere camera of anders opgehangen)."""
+        with self.ctrl_lock:
+            c = self.ctrl
+            c.sign, c._votes, c.spd, c.from_memory = 0, 0, {}, False
+            c.gain, c.gain_known = 1.0, False
+            if self.cam_id:
+                LEARNED.pop(self.cam_id, None)
+        self._status(self.status, force=True)
 
     def set_limits(self, limits):
         if self.poller:
@@ -1209,6 +1323,7 @@ class CameraTracker(threading.Thread):
                             "frame": self.frame_cfg, "guess": guess, "face": self.face_state,
                             "meas": {"lat": round(c.lat, 2), "gain": round(c.gain, 2), "fov": round(c.fov, 1),
                                      "pos": c.uses_position() and not guess, "known": c.gain_known,
+                                     "mem": c.from_memory,
                                      # afwijking van de doelpositie nu (beeldbreedte), voor de stip in de curve
                                      "err": round(float(c.dbg.get("err", 0.0)), 3),
                                      "panning": bool(c.dbg.get("panning"))}})
@@ -1348,7 +1463,8 @@ class CameraTracker(threading.Thread):
                       distance(h, self.gallery) if self.gallery else None) for p, h in zip(people, looks)]
             choice = Identity.choose(cands, reach, gone, self.own, self.others, now - self.sure_seen)
             # gezicht: sterker bewijs dan kleding. Elke FACE_EVERY s, en meteen als het uiterlijk twijfelt
-            if self.face_refs and (now - self.face_at > self.FACE_EVERY or not choice or not choice[1]):
+            every = self.FACE_ALONE if len(people) == 1 and choice and choice[1] else self.FACE_EVERY
+            if self.face_refs and (now - self.face_at > every or not choice or not choice[1]):
                 self.face_at = now
                 near = sorted((k for k in range(len(people)) if cands[k][0] < reach * 1.5), key=lambda k: cands[k][0])
                 sims = self._face_sims(frame, people, near)
@@ -1390,11 +1506,25 @@ class CameraTracker(threading.Thread):
                 self.ctrl.observe(polls, zoom, self.zoom_max)
             step = self.ctrl.steer(now, x, x1, x2, fc, polls)
             dbg = self.ctrl.dbg
-            if self.ctrl.gain_known and self.ctrl.uses_position() and self.cam_id:
-                GAINS[self.cam_id] = self.ctrl.gain  # alleen de echt gemeten waarde (zonder positie zit de zoom erin)
-        if self.log:
-            self.log.write((self.cam or {}).get("name") or self.cam_id or "?", dbg)
-        return step
+            lr = self.ctrl.learned()      # alleen echt gemeten (zonder positie zit de zoom in `gain`)
+            if lr and self.cam_id:
+                LEARNED[self.cam_id] = lr
+        return step, dbg
+
+    def _log(self, dbg, timing):
+        """Regel in het meetlog, ná het commando: met wat er echt verstuurd is (een grens kan het tegenhouden)
+        en hoe lang detectie en verwerking duurden."""
+        if not self.log or not dbg:
+            return
+        sent = self.sent
+        d = dict(dbg)
+        d["sent"] = "?" if sent == "?" else 0 if not sent else (sent[1] if sent[0] == "right" else -sent[1])
+        if self.invert and isinstance(d["sent"], int):
+            d["sent"] = -d["sent"]     # commando-ruimte, zoals `stap`
+        lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
+        d["limit"] = "" if not lim else "links" if lim == "left" else "rechts"
+        d["det_ms"], d["proc_ms"] = timing
+        self.log.write((self.cam or {}).get("name") or self.cam_id or "?", d)
 
     def _hold(self):
         with self.ctrl_lock:
@@ -1458,6 +1588,7 @@ class CameraTracker(threading.Thread):
             last_det = clock()
             try:
                 people = self.detector.detect(frame)
+                det_ms = (clock() - last_det) * 1000
             except Exception as e:  # noqa: BLE001
                 self._hold()
                 self._status(f"detectiefout: {e}", problem=True)
@@ -1483,9 +1614,10 @@ class CameraTracker(threading.Thread):
                 self.target = hit[0]
                 self.last_seen = now
                 self.box = tuple(float(v) for v in hit[:4])
-                step = self._steer(hit, now)
+                step, dbg = self._steer(hit, now)
                 with self.ctrl_lock:
                     self._cmd(step)
+                self._log(dbg, (det_ms, (clock() - last_det) * 1000 - det_ms))
                 base = "volgt gekozen persoon" if self.picked else "volgt"
                 lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
                 self._status(base + (f" · grens {'links' if lim == 'left' else 'rechts'} bereikt" if lim else ""))
