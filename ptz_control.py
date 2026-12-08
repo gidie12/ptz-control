@@ -349,6 +349,8 @@ def describe_request(path, body, code, resp):
     elif path == "/api/track/tune":
         msg = ("Volgen: afstelling standaard" if body.get("reset") else "Volgen: afstelling gewijzigd") if ok \
             else "Volgen: afstelling"
+    elif path == "/api/track/learned":
+        msg = "Volgen: draaisnelheid wordt opnieuw gemeten" if ok else "Volgen: draaisnelheid opnieuw meten"
     elif path == "/api/track/copy":
         wat = " en ".join(w for w, on in (("kader", body.get("frame", True)), ("hoe volgen", body.get("tune", True))) if on)
         naar = ", ".join((resp or {}).get("names") or []) if ok else ""
@@ -1231,6 +1233,53 @@ def _track_status(cam_id, **kw):
                                           "problem": False, "detail": ""})
     st.update(kw)
     broadcast(dict(st))
+    save_learned(cam_id)
+
+
+LEARNED_SAVED = {}   # cam_id -> (tijd, waarde) van de laatste keer opslaan in cameras.json
+LEARNED_EVERY = 30.0
+
+
+def save_learned(cam_id, force=False):
+    """Wat de regelaar over de camera leerde (draairichting, draaisnelheid per stap) bewaren in cameras.json, als
+    `track_learned`. Hooguit eens per 30 s tijdens het volgen, en bij stoppen. Zo begint het volgen na een herstart
+    meteen goed (eerst duurde het opnieuw leren 1 tot 30 s, soms minuten, en draaide hij al die tijd voorzichtig)."""
+    if not _tracker:
+        return
+    val = _tracker.LEARNED.get(cam_id)
+    last = LEARNED_SAVED.get(cam_id)
+    if not val or (last and last[1] == val) or (not force and last and time.time() - last[0] < LEARNED_EVERY):
+        return
+    try:
+        with LOCK:
+            cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+            cam = next((c for c in cfg.get("cameras", []) if c.get("id") == cam_id), None)
+            if cam is None:
+                return
+            cam["track_learned"] = json.loads(json.dumps(val))
+            _write(cfg)
+        LEARNED_SAVED[cam_id] = (time.time(), json.loads(json.dumps(val)))
+    except (OSError, ValueError):
+        pass      # niet erg: volgende keer opnieuw
+
+
+def reset_learned(cam_id):
+    """Draairichting en -snelheid vergeten (andere camera, anders opgehangen): hij meet ze opnieuw."""
+    t = TRACKERS.get(cam_id)
+    if t:
+        t.forget_learned()       # een lopende tracker begint opnieuw met meten (de gekozen persoon blijft)
+    if _tracker:
+        _tracker.LEARNED.pop(cam_id, None)
+    LEARNED_SAVED.pop(cam_id, None)
+    with LOCK:
+        cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+        cam = next((c for c in cfg.get("cameras", []) if c.get("id") == cam_id), None)
+        if cam is None:
+            raise KeyError(f"Camera {cam_id} niet gevonden")
+        cam.pop("track_learned", None)
+        _write(cfg)
+    broadcast({"type": "config"})
+    return {"ok": True}
 
 
 def get_detector():
@@ -1328,6 +1377,8 @@ def start_tracking(cam, pick=None):
                     "read_pan": PanReader(cam) if TRACK_POLL or _tracker.norm_limits(cam.get("track_limits")) else None,
                     "limits": _tracker.norm_limits(cam.get("track_limits")),
                     "zoom_max": ZOOM_MAX,
+                    # draairichting en -snelheid van een vorige keer: dan hoeft hij die niet opnieuw te leren
+                    "learned": _tracker.LEARNED.get(cam["id"]) or cam.get("track_learned"),
                     "log": TRACK_LOG_PATH if TRACK_LOG else None}
         t = _tracker.CameraTracker(
             cam, stream_url(cam), det,
@@ -1716,6 +1767,7 @@ def stop_tracking(cam_id, halt=True, quiet=False):
     if t:
         t.stop(halt=halt)
         t.join(timeout=1.0)  # wacht tot de lopende detectie klaar is, zodat er geen pan meer achteraan komt
+        save_learned(cam_id, force=True)
     if not quiet and (t or TRACK_STATUS.get(cam_id, {}).get("on")):
         _track_status(cam_id, on=False, status="uit", problem=False, detail="", picked=False)
 
@@ -1841,7 +1893,7 @@ def _activate(ws_id):
         except Exception:  # noqa: BLE001
             pass
     if _tracker:
-        _tracker.GAINS.clear()    # gemeten draaisnelheden horen bij de camera's van de vorige workspace
+        _tracker.LEARNED.clear()  # gemeten draaisnelheden horen bij de camera's van de vorige workspace
     with LOCK:
         WS["active"] = ws_id
         CONFIG_PATH, THUMB_DIR = ws_paths(ws_id)
@@ -2757,7 +2809,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not str(cam.get("user") or "").strip():
                     cam["password"] = ""
                 # uitgelezen posities/beeld alleen via de back-uptaken wijzigen, nooit via een (mogelijk verouderd) scherm
-                for key in ("saved_positions", "saved_image", "preset_capacity"):
+                for key in ("saved_positions", "saved_image", "preset_capacity", "track_learned"):
                     cam.pop(key, None)
                     if key in existing.get(cam.get("id"), {}):
                         cam[key] = existing[cam["id"]][key]
@@ -2900,7 +2952,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": str(e)})
 
         if u.path in ("/api/track/look", "/api/track/pick", "/api/track/frame", "/api/track/limit", "/api/track/tune",
-                      "/api/track/copy"):
+                      "/api/track/copy", "/api/track/learned"):
             try:
                 cam = find_camera(body.get("cam"))
                 if u.path == "/api/track/copy":
@@ -2912,6 +2964,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, track_pick(cam, body.get("i"), bool(body.get("auto"))))
                 if u.path == "/api/track/limit":
                     return self._send(200, set_track_limit(cam, body.get("side")))
+                if u.path == "/api/track/learned":
+                    return self._send(200, reset_learned(cam["id"]))
                 if u.path == "/api/track/tune":
                     return self._send(200, {"ok": True, "tune": set_track_tune(cam["id"], body.get("tune"),
                                                                                bool(body.get("reset")))})

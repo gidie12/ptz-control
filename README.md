@@ -262,7 +262,8 @@ Gebruik:
     - **Detecties per seconde** (standaard 8): meer = iets nauwkeuriger, maar kost meer rekenkracht.
     - **Standaard** zet de afstelling terug.
     - Tijdens het volgen staat boven de grafiek wat de app **gemeten** heeft: hoeveel het beeld achterloopt, hoe snel de camera echt draait (×1,00 = zoals aangenomen) en de beeldhoek. Staat er een gele regel **Volgt op schatting**, dan kan de app de positie of zoom van de camera niet lezen.
-    - **Meetlog** downloadt het meetlog (`volgen.csv` in de map met instellingen): per bekeken beeld wat de app zag en deed. Het opent in Excel direct in kolommen.
+    - De app **onthoudt per camera** hoe snel hij per snelheidsstap draait en welke kant op (in `cameras.json`). Na een herstart volgt hij dan meteen goed, in plaats van eerst voorzichtig opnieuw te meten. Achter de draaisnelheid staat dan *(onthouden)*. **Draaisnelheid opnieuw meten** vergeet dit, bijvoorbeeld na het vervangen of anders ophangen van een camera.
+    - **Meetlog** downloadt het meetlog (`volgen.csv` in de map met instellingen): per bekeken beeld wat de app zag en deed. Het opent in Excel direct in kolommen. Onder andere: `stap` (wat de regelaar wilde), `verstuurd` (wat echt naar de camera ging), `grens` (*links*/*rechts* als een pan-grens de camera tegenhield) en `detectie_ms` / `verwerking_ms` (hoe lang het zoeken naar personen en de rest per beeld duurden; zie je daar hoge waarden, dan is de pc te druk voor het ingestelde aantal detecties per seconde).
     - **Kopiëren naar andere camera's**: vink de andere camera's aan en kies wat mee moet: het **kader** en/of **hoe volgen + geavanceerd**. De app vraagt eerst of je het zeker weet. **Grenzen** en de **gekozen persoon** gaan nooit mee: die horen bij de plek en het moment van elke camera.
 
 <img src="docs/screenshots/volgen-kopieren.png" width="420" alt="Kopiëren naar andere camera's">
