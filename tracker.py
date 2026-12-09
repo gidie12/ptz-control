@@ -1125,7 +1125,8 @@ class TrackLog:
     Nederlandstalige Excel direct in kolommen opent. Gaat door na een herstart van de app; na MAX_LINES regels
     (ruim 2,5 uur volgen met twee camera's) schuift het bestand door naar `<naam>.1.csv` en begint een nieuw."""
     COLS = ("tijd;klok;camera;x;afwijking;beeld_v;persoon_v;camera_v;gewenst_v;beeldhoek;gain;vertraging;stap;rand;"
-            "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms;gebaar")
+            "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms;gebaar;"
+            "x_ruw;personen;keus;beeld_leeftijd_ms;commando_ms;pan_ruw;pan_leeftijd_ms;zoom_ruw")
     HEAD = "\ufeff" + COLS + "\n"
     MAX_LINES = 150000
     RETRY = 30.0         # s wachten na een schrijffout (bestand open in Excel op Windows) voor we het opnieuw proberen
@@ -1175,12 +1176,17 @@ class TrackLog:
         if not self.path or not d:
             return
         n = self._num
+        def opt(v, k):
+            return "" if v is None else n(v, k)
         row = ";".join([n(time.time(), 3), time.strftime("%H:%M:%S"), str(cam).replace(";", " "), n(d["x"], 3),
                         n(d["err"], 3), n(d["img_v"], 3), n(d["move"], 3), n(d["cam"], 3), n(d["want"], 3),
                         n(d["fov"], 1), n(d["gain"], 2), n(d["lat"], 2), str(int(d["step"])), n(d["urgency"], 2),
                         str(int(d["panning"])), n(d["x1"], 3), n(d["x2"], 3), str(int(d["pos"])),
                         str(d.get("sent", "")), d.get("limit", ""), n(d.get("det_ms", 0), 0),
-                        n(d.get("proc_ms", 0), 0), str(d.get("arm", 0))]) + "\n"
+                        n(d.get("proc_ms", 0), 0), str(d.get("arm", 0)),
+                        opt(d.get("x_raw"), 3), opt(d.get("people"), 0), d.get("pick", ""),
+                        opt(d.get("frame_ms"), 0), opt(d.get("cmd_ms"), 0), opt(d.get("pan_raw"), 0),
+                        opt(d.get("pan_ms"), 0), opt(d.get("zoom_raw"), 0)]) + "\n"
         with self.lock:
             if self.failed_at is not None and clock() - self.failed_at < self.RETRY:
                 return
@@ -1252,6 +1258,8 @@ class CameraTracker(threading.Thread):
         self.ctrl = PanFollower(max_speed=settings.get("max_speed", 6), tune=tune, learned=settings.get("learned"))
         self.core = Core()
         self.switch = None         # (x, sinds) van een ander die beter lijkt te passen (zie _steady)
+        self.pick_note = ""        # meetlog: "", "twijfel", "wacht" (wissel tegengehouden), "wissel"
+        self.cmd_ms = None         # meetlog: duur van het laatst verstuurde commando
         self.MAX_FPS = tune["fps"]
         self.frame_cfg = norm_frame(settings.get("frame") or DEFAULT_FRAME)
         self.log = track_log(settings.get("log"))
@@ -1401,12 +1409,15 @@ class CameraTracker(threading.Thread):
         if self.sent == "?" and clock() < self.retry_at:
             return                # vorige commando mislukte: niet bij elk beeld opnieuw proberen
         self.sent = new
+        t_cmd = clock()
         try:
             if new is None:
                 self.send("stop", {})
             else:
                 self.send("move", {"dir": new[0], "pan": new[1], "tilt": 1})
+            self.cmd_ms = (clock() - t_cmd) * 1000      # hoe lang de camera over het antwoord deed (meetlog)
         except Exception as e:  # noqa: BLE001
+            self.cmd_ms = (clock() - t_cmd) * 1000
             # niet aangekomen: we weten niet wat de camera doet, dus het volgende commando (ook een stop)
             # gaat hoe dan ook opnieuw de deur uit
             self.sent, self.retry_at = "?", clock() + 1.0
@@ -1466,10 +1477,12 @@ class CameraTracker(threading.Thread):
         if self.switch and abs(self.switch[0] - x) < 0.15:
             if now - self.switch[1] >= self.SWITCH_HOLD:
                 self.switch = None
+                self.pick_note = "wissel"
                 return choice                       # al een tijd duidelijk de ander: dan toch wisselen
             self.switch = (x, self.switch[1], self.switch[2] or by_face)
         else:
             self.switch = (x, now, by_face)
+        self.pick_note = "wacht"
         return stay, False                          # intussen bij de voortzetting blijven (niet van leren)
 
     def _begin(self, p, look, now, anchor=None, face=None):
@@ -1566,9 +1579,12 @@ class CameraTracker(threading.Thread):
                         choice, by_face = (k, True), True   # zijn gezicht: dat is hem (ook als de kleding iets anders zei)
                     elif choice and choice[0] in sims and sims[choice[0]][0] <= FACE_OTHER and len(near) > 1:
                         choice = (choice[0], False)    # duidelijk een ander gezicht: niet van leren
+            self.pick_note = ""
             choice = self._steady(choice, people, cands, reach, now, by_face)
             if choice:
                 i, sure = choice
+                if not sure and not self.pick_note:
+                    self.pick_note = "twijfel"   # niet zeker wie het is (meetlog)
                 self._learn(looks[i], cands, i, sure, reach, gone, now)
                 return people[i]
             if not self.picked and gone > self.LOST_AUTO:
@@ -1604,7 +1620,7 @@ class CameraTracker(threading.Thread):
                 LEARNED[self.cam_id] = lr
         return step, dbg
 
-    def _log(self, dbg, timing):
+    def _log(self, dbg, timing, raw=None):
         """Regel in het meetlog, ná het commando: met wat er echt verstuurd is (een grens kan het tegenhouden)
         en hoe lang detectie en verwerking duurden."""
         if not self.log or not dbg:
@@ -1617,6 +1633,12 @@ class CameraTracker(threading.Thread):
         lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
         d["limit"] = "" if not lim else "links" if lim == "left" else "rechts"
         d["det_ms"], d["proc_ms"] = timing
+        d.update(raw or {})
+        if self.poller:
+            polls, zoom = self.poller.recent()
+            if polls:
+                d["pan_raw"], d["pan_ms"] = polls[-1][1], (clock() - polls[-1][0]) * 1000
+            d["zoom_raw"] = zoom
         self.log.write((self.cam or {}).get("name") or self.cam_id or "?", d)
 
     def _hold(self):
@@ -1708,9 +1730,12 @@ class CameraTracker(threading.Thread):
                 self.last_seen = now
                 self.box = tuple(float(v) for v in hit[:4])
                 step, dbg = self._steer(hit, now)
+                self.cmd_ms = None
                 with self.ctrl_lock:
                     self._cmd(step)
-                self._log(dbg, (det_ms, (clock() - last_det) * 1000 - det_ms))
+                raw = {"x_raw": hit[0], "people": sum(1 for p in people if p[3] > self.MIN_HEIGHT),
+                       "pick": self.pick_note, "frame_ms": (clock() - ts) * 1000, "cmd_ms": self.cmd_ms}
+                self._log(dbg, (det_ms, (clock() - last_det) * 1000 - det_ms), raw)
                 base = "volgt gekozen persoon" if self.picked else "volgt"
                 lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
                 self._status(base + (f" · grens {'links' if lim == 'left' else 'rechts'} bereikt" if lim else ""))
