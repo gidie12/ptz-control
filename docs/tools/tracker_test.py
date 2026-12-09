@@ -175,8 +175,18 @@ t.stop(); t.join(2)
 # meetlog: nieuwe kolommen (verstuurd, grens, tijden)
 pn = os.path.join(TMP, "volgen-nieuw.csv")
 Ln = T.TrackLog(pn); Ln.write("c", dict(d, sent=-2, limit="links", det_ms=152.4, proc_ms=21.6))
-row = open(pn, encoding="utf-8-sig").read().splitlines()[1].split(";")
-check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms, gebaar", row[-5:] == ["-2", "links", "152", "22", "0"])
+Ln.write("c", dict(d, x_raw=0.4123, people=2, pick="wacht", frame_ms=41.2, cmd_ms=12.7, pan_raw=-1234,
+                   pan_ms=80.4, zoom_raw=5000))
+rows = [r.split(";") for r in open(pn, encoding="utf-8-sig").read().splitlines()]
+cols = rows[0]
+row = dict(zip(cols, rows[1]))
+check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms, gebaar",
+      [row[k] for k in ("verstuurd", "grens", "detectie_ms", "verwerking_ms", "gebaar")] == ["-2", "links", "152", "22", "0"])
+check("meetlog: nieuwe kolommen leeg als ze niet bekend zijn", row["pan_ruw"] == "" and row["keus"] == "" and len(rows[1]) == len(cols))
+row = dict(zip(cols, rows[2]))
+check("meetlog: ruwe metingen (x, personen, keus, leeftijd beeld, commando, pan, zoom)",
+      [row[k] for k in ("x_ruw", "personen", "keus", "beeld_leeftijd_ms", "commando_ms", "pan_ruw", "pan_leeftijd_ms", "zoom_ruw")]
+      == ["0,412", "2", "wacht", "41", "13", "-1234", "80", "5000"])
 Ln.f.close()
 
 # 8. romp i.p.v. armen (naar Churchfront, 22 nov 2026): een gestrekte arm laat de camera niet meedraaien
@@ -201,6 +211,26 @@ check("lopen met gelijke breedte: gewoon volgen", not c.active and abs(x - (0.30
 f = T.PanFollower(learned={"sign": 1, "gain": 1.0}); f.fov_known, f.fov = True, 3.0
 st = f.steer(10.0, 0.53, 0.48, 0.58, {"l": 0.3, "r": 0.55, "x": 0.45}, None)
 check("net buiten het kader, ver ingezoomd: toch de kleinste stap (was: stilstaan)", st == 1)
+
+# 8b. meetlog vanuit een echte volgronde: ruwe pan/zoom, aantal personen, commando-duur
+pl = os.path.join(TMP, "volgen-ronde.csv")
+T.TrackLog.MAX_LINES = 150000
+class RP3:
+    def __call__(self): return 4321
+    def zoom(self): return 1234
+    def close(self): pass
+def slow_send(a, g): time.sleep(0.02)
+t = T.CameraTracker({"id": "m", "name": "M"}, "x", Det(), slow_send, lambda s: None,
+                    {"max_speed": 6, "read_pan": RP3(), "log": pl})
+t.start(); time.sleep(1.2); t.stop(); t.join(2)
+T._LOGS.pop(pl, None) if hasattr(T, "_LOGS") else None
+lines = [r.split(";") for r in open(pl, encoding="utf-8-sig").read().splitlines()]
+rs = [dict(zip(lines[0], r)) for r in lines[1:]]
+check("volgronde: pan_ruw en zoom_ruw ingevuld", rs and all(r["pan_ruw"] == "4321" and r["zoom_ruw"] == "1234" for r in rs[-3:]))
+check("volgronde: x_ruw, personen en leeftijd van het beeld", rs[-1]["x_ruw"] == "0,900" and rs[-1]["personen"] == "1" and rs[-1]["beeld_leeftijd_ms"] != "")
+check("volgronde: commando_ms alleen als er een commando ging (~20 ms)",
+      any(r["commando_ms"] not in ("", "0", "1") and 15 <= int(r["commando_ms"]) <= 200 for r in rs)
+      and any(r["commando_ms"] == "" for r in rs))
 
 # 9. niet zomaar wisselen: dezelfde spreker op een ledscherm (meetlog 9 dec 2026: heen en weer binnen 1 s)
 class DetLed:
