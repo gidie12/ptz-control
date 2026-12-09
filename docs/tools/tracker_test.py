@@ -176,8 +176,31 @@ t.stop(); t.join(2)
 pn = os.path.join(TMP, "volgen-nieuw.csv")
 Ln = T.TrackLog(pn); Ln.write("c", dict(d, sent=-2, limit="links", det_ms=152.4, proc_ms=21.6))
 row = open(pn, encoding="utf-8-sig").read().splitlines()[1].split(";")
-check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms", row[-4:] == ["-2", "links", "152", "22"])
+check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms, gebaar", row[-5:] == ["-2", "links", "152", "22", "0"])
 Ln.f.close()
+
+# 8. romp i.p.v. armen (naar Churchfront, 22 nov 2026): een gestrekte arm laat de camera niet meedraaien
+c = T.Core(); tt = 0.0
+for _ in range(20):
+    c(0.40, 0.60, tt); tt += 0.12
+x, a1, a2 = c(0.40, 0.80, tt)
+check("arm rechts uitgestoken: midden blijft op zijn romp", abs(x - 0.5) < 0.01 and c.active)
+tt += 0.12; x, _, _ = c(0.22, 0.60, tt)
+check("arm links: idem", abs(x - 0.5) < 0.01 and c.active)
+tt += 0.12; x, _, _ = c(0.40, 0.60, tt)
+check("arm weer omlaag: gewone box", abs(x - 0.5) < 0.01 and not c.active)
+tt += 0.12; x, _, _ = c(0.30, 0.70, tt)
+check("aan beide kanten breder (inzoomen, dichterbij): geen gebaar", not c.active)
+for _ in range(40):
+    tt += 0.12; x, _, _ = c(0.30, 0.95, tt)
+check("langer dan 3 s breder: dat is zijn breedte nu", not c.active and abs(x - 0.625) < 0.01)
+for i in range(10):
+    tt += 0.12; x, _, _ = c(0.30 + 0.02 * i, 0.95 + 0.02 * i, tt)
+check("lopen met gelijke breedte: gewoon volgen", not c.active and abs(x - (0.30 + 0.18 + 0.95 + 0.18) / 2) < 0.01)
+# kleinste stap als hij buiten het kader staat (ook als de berekende stap onder een halve zit)
+f = T.PanFollower(learned={"sign": 1, "gain": 1.0}); f.fov_known, f.fov = True, 3.0
+st = f.steer(10.0, 0.53, 0.48, 0.58, {"l": 0.3, "r": 0.55, "x": 0.45}, None)
+check("net buiten het kader, ver ingezoomd: toch de kleinste stap (was: stilstaan)", st == 1)
 
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)
