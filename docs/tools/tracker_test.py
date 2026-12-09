@@ -131,7 +131,11 @@ t.pick(0.7, None, "B"); t.start(); time.sleep(1.0)
 check("gezicht aangeklikt: volgt B (rechts)", t.box and abs(t.box[0] - 0.7) < 0.05)
 check("status: gezicht herkend", st5 and st5[-1].get("face") == "seen")
 ff.scene = {0.3: "B", 0.7: "A"}         # zelfde kleding, van plek gewisseld: op kleding zou hij bij A blijven
-time.sleep(1.5)
+# wisselen gaat pas na SWITCH_HOLD (1 s) elk beeld; op een trage bouwcomputer ruim wachten (hooguit 4 s)
+for _ in range(40):
+    time.sleep(0.1)
+    if t.box and abs(t.box[0] - 0.3) < 0.05:
+        break
 check("na wisselen van plek: volgt nog steeds B (nu links)", t.box and abs(t.box[0] - 0.3) < 0.05)
 ff.scene = {0.3: "A", 0.7: "C"}         # B weg, onbekend gezicht op zijn plek
 time.sleep(3.2)
