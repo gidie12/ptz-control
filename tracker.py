@@ -1229,6 +1229,8 @@ class CameraTracker(threading.Thread):
     PICK_WAIT = 20.0     # s zoeken naar een aangeklikte persoon voor we het opgeven
     GALLERY = 6          # beelden van het uiterlijk van de gevolgde persoon
     FACE_EVERY = 0.4     # s tussen gezichtscontroles tijdens het volgen (gezichten zoeken kost wat rekenkracht)
+    REACH_BASE, REACH_W = 0.1, 0.6   # zoekstraal per beeld: 0,1 + 0,6 × zijn breedte (+ tijd weg, + draaien)
+    SWITCH_HOLD = 1.0    # s dat een ander elk beeld beter moet passen voordat we van persoon wisselen
     FACE_ALONE = 1.2     # … zolang hij de enige in beeld is en zijn kleding het bevestigt (scheelt rekenkracht)
     FACE_HOLD = 2.5      # s na de laatste herkenning: nog 'gezicht herkend', daarna 'op kleding'
     FACE_GALLERY = 4     # vingerafdrukken van het gezicht (het aangeklikte blijft, de rest zijn de nieuwste)
@@ -1249,6 +1251,7 @@ class CameraTracker(threading.Thread):
         self.zoom_max = settings.get("zoom_max") or 16384
         self.ctrl = PanFollower(max_speed=settings.get("max_speed", 6), tune=tune, learned=settings.get("learned"))
         self.core = Core()
+        self.switch = None         # (x, sinds) van een ander die beter lijkt te passen (zie _steady)
         self.MAX_FPS = tune["fps"]
         self.frame_cfg = norm_frame(settings.get("frame") or DEFAULT_FRAME)
         self.log = track_log(settings.get("log"))
@@ -1343,7 +1346,7 @@ class CameraTracker(threading.Thread):
         self._status("zoekt persoon", force=True)
 
     def _drop(self):
-        self.target, self.box = None, None
+        self.target, self.box, self.switch = None, None, None
         self.gallery, self.own, self.others, self.alone_since = [], None, None, None
         self.face_refs, self.face_seen = [], 0.0
 
@@ -1439,6 +1442,36 @@ class CameraTracker(threading.Thread):
         if len(self.gallery) < self.GALLERY:
             self.gallery.append(look)
 
+    def _steady(self, choice, people, cands, reach, now, by_face=False):
+        """Niet zomaar van persoon wisselen. Staat er iemand op de plek waar hij net was (de voortzetting) en
+        wijst uiterlijk of gezicht een ander aan, dan wisselen we pas als dat `SWITCH_HOLD` s lang elk beeld zo
+        is (een beeld zonder bewijs, bv. tussen twee gezichtscontroles, telt niet tegen). Een tweeling die af en toe beter lijkt (dezelfde spreker op een ledscherm: meetlog 9 dec 2026,
+        36 sprongen in 15 min, heen en terug binnen 1 s) laat de camera zo niet meer schokken."""
+        if not choice:
+            self.switch = None
+            return choice
+        near = [k for k in range(len(people)) if cands[k][0] < reach]
+        stay = min(near, key=lambda k: cands[k][0]) if near else None
+        i = choice[0]
+        if stay is None:
+            self.switch = None
+            return choice
+        if i == stay:
+            # bevestigd dat hij het is: wisselen gaat niet door. Wees het gezicht een ander aan, dan telt alleen
+            # een gezicht als tegenbewijs (kleding zegt minder)
+            if choice[1] and (by_face or not (self.switch and self.switch[2])):
+                self.switch = None
+            return choice
+        x = people[i][0]
+        if self.switch and abs(self.switch[0] - x) < 0.15:
+            if now - self.switch[1] >= self.SWITCH_HOLD:
+                self.switch = None
+                return choice                       # al een tijd duidelijk de ander: dan toch wisselen
+            self.switch = (x, self.switch[1], self.switch[2] or by_face)
+        else:
+            self.switch = (x, now, by_face)
+        return stay, False                          # intussen bij de voortzetting blijven (niet van leren)
+
     def _begin(self, p, look, now, anchor=None, face=None):
         """Nieuw doel: niets van het vorige meenemen."""
         self._drop()
@@ -1509,24 +1542,31 @@ class CameraTracker(threading.Thread):
         if self.target is not None and self.box is not None:
             # dezelfde persoon vasthouden: op waar hij was en op hoe hij eruitziet
             last, gone = self.box, now - self.last_seen
-            reach = min(0.5, 0.2 + max(last[2], last[3]) * 0.6 + gone * 0.15)
+            # hoe ver hij sinds het vorige beeld gekomen kan zijn: naar zijn breedte (bij Churchfront de grootste
+            # maat, maar ingezoomd is een box hoog en viel zo iemand op een halve beeldbreedte afstand er ook in,
+            # bv. dezelfde spreker op een ledscherm: meetlog 9 dec 2026), plus wat de camera intussen draaide
+            spin = abs(self.ctrl.rate) * min(gone, 0.5)
+            reach = min(0.5, self.REACH_BASE + last[2] * self.REACH_W + gone * 0.15 + spin)
+            reach_face = min(0.5, 0.2 + max(last[2], last[3]) * 0.6 + gone * 0.15 + spin)   # gezicht: ruimer zoeken
             cands = [(((p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2) ** 0.5,
                       distance(h, self.gallery) if self.gallery else None) for p, h in zip(people, looks)]
             choice = Identity.choose(cands, reach, gone, self.own, self.others, now - self.sure_seen)
             # gezicht: sterker bewijs dan kleding. Elke FACE_EVERY s, en meteen als het uiterlijk twijfelt
             every = self.FACE_ALONE if len(people) == 1 and choice and choice[1] else self.FACE_EVERY
+            by_face = False
             if self.face_refs and (now - self.face_at > every or not choice or not choice[1]):
                 self.face_at = now
-                near = sorted((k for k in range(len(people)) if cands[k][0] < reach * 1.5), key=lambda k: cands[k][0])
+                near = sorted((k for k in range(len(people)) if cands[k][0] < reach_face * 1.5), key=lambda k: cands[k][0])
                 sims = self._face_sims(frame, people, near)
                 if sims:
                     k = max(sims, key=lambda j: sims[j][0])
                     sim, f = sims[k]
                     if sim >= FACE_SAME:
                         self._face_learn(f, sim, now)
-                        choice = (k, True)              # zijn gezicht: dat is hem (ook als de kleding iets anders zei)
+                        choice, by_face = (k, True), True   # zijn gezicht: dat is hem (ook als de kleding iets anders zei)
                     elif choice and choice[0] in sims and sims[choice[0]][0] <= FACE_OTHER and len(near) > 1:
                         choice = (choice[0], False)    # duidelijk een ander gezicht: niet van leren
+            choice = self._steady(choice, people, cands, reach, now, by_face)
             if choice:
                 i, sure = choice
                 self._learn(looks[i], cands, i, sure, reach, gone, now)
