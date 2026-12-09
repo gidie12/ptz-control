@@ -176,8 +176,73 @@ t.stop(); t.join(2)
 pn = os.path.join(TMP, "volgen-nieuw.csv")
 Ln = T.TrackLog(pn); Ln.write("c", dict(d, sent=-2, limit="links", det_ms=152.4, proc_ms=21.6))
 row = open(pn, encoding="utf-8-sig").read().splitlines()[1].split(";")
-check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms", row[-4:] == ["-2", "links", "152", "22"])
+check("meetlog: verstuurd, grens, detectie_ms, verwerking_ms, gebaar", row[-5:] == ["-2", "links", "152", "22", "0"])
 Ln.f.close()
+
+# 8. romp i.p.v. armen (naar Churchfront, 22 nov 2026): een gestrekte arm laat de camera niet meedraaien
+c = T.Core(); tt = 0.0
+for _ in range(20):
+    c(0.40, 0.60, tt); tt += 0.12
+x, a1, a2 = c(0.40, 0.80, tt)
+check("arm rechts uitgestoken: midden blijft op zijn romp", abs(x - 0.5) < 0.01 and c.active)
+tt += 0.12; x, _, _ = c(0.22, 0.60, tt)
+check("arm links: idem", abs(x - 0.5) < 0.01 and c.active)
+tt += 0.12; x, _, _ = c(0.40, 0.60, tt)
+check("arm weer omlaag: gewone box", abs(x - 0.5) < 0.01 and not c.active)
+tt += 0.12; x, _, _ = c(0.30, 0.70, tt)
+check("aan beide kanten breder (inzoomen, dichterbij): geen gebaar", not c.active)
+for _ in range(40):
+    tt += 0.12; x, _, _ = c(0.30, 0.95, tt)
+check("langer dan 3 s breder: dat is zijn breedte nu", not c.active and abs(x - 0.625) < 0.01)
+for i in range(10):
+    tt += 0.12; x, _, _ = c(0.30 + 0.02 * i, 0.95 + 0.02 * i, tt)
+check("lopen met gelijke breedte: gewoon volgen", not c.active and abs(x - (0.30 + 0.18 + 0.95 + 0.18) / 2) < 0.01)
+# kleinste stap als hij buiten het kader staat (ook als de berekende stap onder een halve zit)
+f = T.PanFollower(learned={"sign": 1, "gain": 1.0}); f.fov_known, f.fov = True, 3.0
+st = f.steer(10.0, 0.53, 0.48, 0.58, {"l": 0.3, "r": 0.55, "x": 0.45}, None)
+check("net buiten het kader, ver ingezoomd: toch de kleinste stap (was: stilstaan)", st == 1)
+
+# 9. niet zomaar wisselen: dezelfde spreker op een ledscherm (meetlog 9 dec 2026: heen en weer binnen 1 s)
+class DetLed:
+    kind, note = "test", ""
+    def __init__(self): self.n = 0
+    def detect(self, f):
+        self.n += 1
+        # spreker op 0,55, zijn beeld op het ledscherm op 0,29; de volgorde wisselt per beeld
+        a, b = (0.55, 0.5, 0.2, 0.8, 0.9), (0.29, 0.45, 0.17, 0.7, 0.9)
+        return [a, b] if self.n % 2 else [b, a]
+xs = []
+t = T.CameraTracker({"id": "l", "name": "L"}, "x", DetLed(), lambda a, g: None, lambda s: None, {"max_speed": 6})
+orig = t._pick
+def spy(people, frame, now, _o=orig):
+    r = _o(people, frame, now)
+    if r: xs.append(r[0])
+    return r
+t._pick = spy
+_d = T.distance
+T.distance = lambda h, g: 0.1 if h is not None else None   # tweeling: ziet er precies hetzelfde uit
+t.start(); time.sleep(2.0); t.stop(); t.join(2)
+T.distance = _d
+check("tweeling op het ledscherm: blijft bij de spreker", xs and all(abs(x - 0.55) < 0.01 for x in xs[1:]))
+# en als het ledbeeld om de andere keer duidelijk beter lijkt (licht, kleur van het scherm)
+xs.clear()
+det = DetLed()
+t = T.CameraTracker({"id": "l2", "name": "L2"}, "x", det, lambda a, g: None, lambda s: None, {"max_speed": 6})
+orig = t._pick
+t._pick = lambda people, frame, now, _o=orig: (lambda r: (xs.append(r[0]) if r else None, r)[1])(_o(people, frame, now))
+_a = T.appearance
+T.appearance = lambda frame, p: (p[0], det.n)
+def dist_flip(h, g):
+    if h is None or not isinstance(h, tuple):
+        return None
+    led_better = h[1] % 3 == 0                    # elk derde beeld lijkt het ledbeeld duidelijk beter
+    return (0.05 if led_better else 0.3) if abs(h[0] - 0.29) < 0.01 else (0.3 if led_better else 0.05)
+T.distance = dist_flip
+t.start(); time.sleep(2.5); t.stop(); t.join(2)
+T.distance, T.appearance = _d, _a
+check("ledbeeld af en toe beter: geen heen-en-weer", len(xs) > 5 and sum(abs(x - 0.29) < 0.01 for x in xs[1:]) == 0)
+st = T.CameraTracker({"id": "s", "name": "S"}, "x", DetLed(), lambda a, g: None, lambda s: None, {"max_speed": 6})
+check("zoekstraal hangt af van de breedte", st.REACH_BASE + 0.2 * st.REACH_W < 0.26)
 
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)

@@ -643,6 +643,52 @@ def norm_learned(v):
     return {"sign": sign, "gain": round(gain, 3), "spd": spd}
 
 
+class Core:
+    """Waar iemand staat zonder zijn armen: een gestrekte of wijzende arm maakt de box breder aan één kant,
+    en dan zou de camera met een gebaar meedraaien. Naar Churchfront Video (22 nov 2026: volgen op hoofd en
+    romp i.p.v. het hele lichaam). Zij hebben schouders en hoofd uit Apple Vision; wij hebben alleen een box,
+    dus: onthoud hoe breed hij normaal is en welke randen stilstonden. Wordt de box ineens duidelijk breder
+    en beweegt vooral één rand, dan is dat een arm: houd de andere rand vast en neem de normale breedte."""
+    WIDER = 1.3        # zoveel breder dan normaal = een gebaar
+    HOLD = 3.0         # s: langer breder = hij is echt groter in beeld (dichterbij, ingezoomd)
+
+    def __init__(self):
+        self.w0 = None             # normale breedte (deel van het beeld)
+        self.l0 = self.r0 = None   # rustige randen
+        self.since = None          # sinds wanneer breder dan normaal
+        self.active = False
+        self.t = None              # laatste beeld
+
+    def reset(self):
+        self.__init__()
+
+    def __call__(self, x1, x2, now):
+        w = x2 - x1
+        gone = self.t is None or now - self.t > 0.6    # even kwijt of een ander doel: opnieuw beginnen
+        self.t = now
+        if gone or self.w0 is None or w <= 0:
+            self.w0, self.l0, self.r0, self.since, self.active = max(w, 1e-3), x1, x2, None, False
+            return (x1 + x2) / 2, x1, x2
+        out_l, out_r = self.l0 - x1, x2 - self.r0              # hoe ver elke rand naar buiten ging
+        one_side = min(out_l, out_r) < 0.4 * max(out_l, out_r)  # aan beide kanten breder = groter in beeld
+        if w > self.w0 * self.WIDER and one_side:
+            if self.since is None:
+                self.since = now
+            if now - self.since < self.HOLD:
+                if out_r >= out_l:     # arm rechts: de linkerrand is het lichaam
+                    c1, c2 = x1, x1 + self.w0
+                else:
+                    c1, c2 = x2 - self.w0, x2
+                self.active = True
+                return (c1 + c2) / 2, c1, c2
+            self.w0 = w                # al een tijd zo breed: dat is zijn breedte nu
+        self.since, self.active = None, False
+        # normale breedte: smaller meteen (armen omlaag), breder heel langzaam (dichterbij, inzoomen)
+        self.w0 += (w - self.w0) * (0.5 if w < self.w0 else 0.03)
+        self.l0, self.r0 = x1, x2
+        return (x1 + x2) / 2, x1, x2
+
+
 class PanFollower:
     """Houdt de persoon op de doelpositie door de pan-SNELHEID te regelen: zijn eigen loopsnelheid plus een
     correctie richting de doelpositie. Overgezet van `AutoTracker.steer`/`poll` in Churchfront Video
@@ -666,6 +712,8 @@ class PanFollower:
     STOP_AT = 0.03     # dichter dan dit bij de doelpositie = erop
     MIN_DEAD = 0.07    # kleinste dode zone (deel van het beeld): zo ver mag hij altijd wiegen zonder dat de camera jaagt
     CAREFUL = 2        # hoogste snelheidsstap zolang de echte snelheid nog niet gemeten is
+    MIN_CORRECT = 0.15  # buiten het kader: vanaf zoveel van een stap al de kleinste stap (Churchfront, 22 nov 2026:
+                        # afronden naar stilstaan liet ingezoomd een kleine afwijking nooit herstellen)
 
     def __init__(self, max_speed=6, tune=None, gain=None, learned=None):
         self.max_speed = max(1, int(max_speed))
@@ -1046,7 +1094,9 @@ class PanFollower:
         raw = frac if self.rate >= 0 else -frac
         a = abs(raw)
         keep = self.sent != 0 and (self.sent > 0) == (raw > 0)     # loopt al die kant op: niet meteen stoppen
-        if a < (0.25 if keep else 0.5):
+        if self.panning and outside and a >= self.MIN_CORRECT:
+            n = max(1, min(top, int(round(a))))
+        elif a < (0.25 if keep else 0.5):
             n = 0
         elif keep and abs(a - abs(self.sent)) < 0.7:
             n = min(top, abs(self.sent))   # niet bij elk beeld een stapje op en neer: scheelt commando's
@@ -1075,7 +1125,7 @@ class TrackLog:
     Nederlandstalige Excel direct in kolommen opent. Gaat door na een herstart van de app; na MAX_LINES regels
     (ruim 2,5 uur volgen met twee camera's) schuift het bestand door naar `<naam>.1.csv` en begint een nieuw."""
     COLS = ("tijd;klok;camera;x;afwijking;beeld_v;persoon_v;camera_v;gewenst_v;beeldhoek;gain;vertraging;stap;rand;"
-            "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms")
+            "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms;gebaar")
     HEAD = "\ufeff" + COLS + "\n"
     MAX_LINES = 150000
     RETRY = 30.0         # s wachten na een schrijffout (bestand open in Excel op Windows) voor we het opnieuw proberen
@@ -1130,7 +1180,7 @@ class TrackLog:
                         n(d["fov"], 1), n(d["gain"], 2), n(d["lat"], 2), str(int(d["step"])), n(d["urgency"], 2),
                         str(int(d["panning"])), n(d["x1"], 3), n(d["x2"], 3), str(int(d["pos"])),
                         str(d.get("sent", "")), d.get("limit", ""), n(d.get("det_ms", 0), 0),
-                        n(d.get("proc_ms", 0), 0)]) + "\n"
+                        n(d.get("proc_ms", 0), 0), str(d.get("arm", 0))]) + "\n"
         with self.lock:
             if self.failed_at is not None and clock() - self.failed_at < self.RETRY:
                 return
@@ -1179,6 +1229,8 @@ class CameraTracker(threading.Thread):
     PICK_WAIT = 20.0     # s zoeken naar een aangeklikte persoon voor we het opgeven
     GALLERY = 6          # beelden van het uiterlijk van de gevolgde persoon
     FACE_EVERY = 0.4     # s tussen gezichtscontroles tijdens het volgen (gezichten zoeken kost wat rekenkracht)
+    REACH_BASE, REACH_W = 0.1, 0.6   # zoekstraal per beeld: 0,1 + 0,6 × zijn breedte (+ tijd weg, + draaien)
+    SWITCH_HOLD = 1.0    # s dat een ander elk beeld beter moet passen voordat we van persoon wisselen
     FACE_ALONE = 1.2     # … zolang hij de enige in beeld is en zijn kleding het bevestigt (scheelt rekenkracht)
     FACE_HOLD = 2.5      # s na de laatste herkenning: nog 'gezicht herkend', daarna 'op kleding'
     FACE_GALLERY = 4     # vingerafdrukken van het gezicht (het aangeklikte blijft, de rest zijn de nieuwste)
@@ -1198,6 +1250,8 @@ class CameraTracker(threading.Thread):
         self.invert = bool(settings.get("invert", False))
         self.zoom_max = settings.get("zoom_max") or 16384
         self.ctrl = PanFollower(max_speed=settings.get("max_speed", 6), tune=tune, learned=settings.get("learned"))
+        self.core = Core()
+        self.switch = None         # (x, sinds) van een ander die beter lijkt te passen (zie _steady)
         self.MAX_FPS = tune["fps"]
         self.frame_cfg = norm_frame(settings.get("frame") or DEFAULT_FRAME)
         self.log = track_log(settings.get("log"))
@@ -1292,7 +1346,7 @@ class CameraTracker(threading.Thread):
         self._status("zoekt persoon", force=True)
 
     def _drop(self):
-        self.target, self.box = None, None
+        self.target, self.box, self.switch = None, None, None
         self.gallery, self.own, self.others, self.alone_since = [], None, None, None
         self.face_refs, self.face_seen = [], 0.0
 
@@ -1388,6 +1442,36 @@ class CameraTracker(threading.Thread):
         if len(self.gallery) < self.GALLERY:
             self.gallery.append(look)
 
+    def _steady(self, choice, people, cands, reach, now, by_face=False):
+        """Niet zomaar van persoon wisselen. Staat er iemand op de plek waar hij net was (de voortzetting) en
+        wijst uiterlijk of gezicht een ander aan, dan wisselen we pas als dat `SWITCH_HOLD` s lang elk beeld zo
+        is (een beeld zonder bewijs, bv. tussen twee gezichtscontroles, telt niet tegen). Een tweeling die af en toe beter lijkt (dezelfde spreker op een ledscherm: meetlog 9 dec 2026,
+        36 sprongen in 15 min, heen en terug binnen 1 s) laat de camera zo niet meer schokken."""
+        if not choice:
+            self.switch = None
+            return choice
+        near = [k for k in range(len(people)) if cands[k][0] < reach]
+        stay = min(near, key=lambda k: cands[k][0]) if near else None
+        i = choice[0]
+        if stay is None:
+            self.switch = None
+            return choice
+        if i == stay:
+            # bevestigd dat hij het is: wisselen gaat niet door. Wees het gezicht een ander aan, dan telt alleen
+            # een gezicht als tegenbewijs (kleding zegt minder)
+            if choice[1] and (by_face or not (self.switch and self.switch[2])):
+                self.switch = None
+            return choice
+        x = people[i][0]
+        if self.switch and abs(self.switch[0] - x) < 0.15:
+            if now - self.switch[1] >= self.SWITCH_HOLD:
+                self.switch = None
+                return choice                       # al een tijd duidelijk de ander: dan toch wisselen
+            self.switch = (x, self.switch[1], self.switch[2] or by_face)
+        else:
+            self.switch = (x, now, by_face)
+        return stay, False                          # intussen bij de voortzetting blijven (niet van leren)
+
     def _begin(self, p, look, now, anchor=None, face=None):
         """Nieuw doel: niets van het vorige meenemen."""
         self._drop()
@@ -1458,24 +1542,31 @@ class CameraTracker(threading.Thread):
         if self.target is not None and self.box is not None:
             # dezelfde persoon vasthouden: op waar hij was en op hoe hij eruitziet
             last, gone = self.box, now - self.last_seen
-            reach = min(0.5, 0.2 + max(last[2], last[3]) * 0.6 + gone * 0.15)
+            # hoe ver hij sinds het vorige beeld gekomen kan zijn: naar zijn breedte (bij Churchfront de grootste
+            # maat, maar ingezoomd is een box hoog en viel zo iemand op een halve beeldbreedte afstand er ook in,
+            # bv. dezelfde spreker op een ledscherm: meetlog 9 dec 2026), plus wat de camera intussen draaide
+            spin = abs(self.ctrl.rate) * min(gone, 0.5)
+            reach = min(0.5, self.REACH_BASE + last[2] * self.REACH_W + gone * 0.15 + spin)
+            reach_face = min(0.5, 0.2 + max(last[2], last[3]) * 0.6 + gone * 0.15 + spin)   # gezicht: ruimer zoeken
             cands = [(((p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2) ** 0.5,
                       distance(h, self.gallery) if self.gallery else None) for p, h in zip(people, looks)]
             choice = Identity.choose(cands, reach, gone, self.own, self.others, now - self.sure_seen)
             # gezicht: sterker bewijs dan kleding. Elke FACE_EVERY s, en meteen als het uiterlijk twijfelt
             every = self.FACE_ALONE if len(people) == 1 and choice and choice[1] else self.FACE_EVERY
+            by_face = False
             if self.face_refs and (now - self.face_at > every or not choice or not choice[1]):
                 self.face_at = now
-                near = sorted((k for k in range(len(people)) if cands[k][0] < reach * 1.5), key=lambda k: cands[k][0])
+                near = sorted((k for k in range(len(people)) if cands[k][0] < reach_face * 1.5), key=lambda k: cands[k][0])
                 sims = self._face_sims(frame, people, near)
                 if sims:
                     k = max(sims, key=lambda j: sims[j][0])
                     sim, f = sims[k]
                     if sim >= FACE_SAME:
                         self._face_learn(f, sim, now)
-                        choice = (k, True)              # zijn gezicht: dat is hem (ook als de kleding iets anders zei)
+                        choice, by_face = (k, True), True   # zijn gezicht: dat is hem (ook als de kleding iets anders zei)
                     elif choice and choice[0] in sims and sims[choice[0]][0] <= FACE_OTHER and len(near) > 1:
                         choice = (choice[0], False)    # duidelijk een ander gezicht: niet van leren
+            choice = self._steady(choice, people, cands, reach, now, by_face)
             if choice:
                 i, sure = choice
                 self._learn(looks[i], cands, i, sure, reach, gone, now)
@@ -1495,7 +1586,7 @@ class CameraTracker(threading.Thread):
         with self.lock:
             fc = self.frame_cfg
         x, w = hit[0], hit[2]
-        x1, x2 = x - w / 2, x + w / 2
+        x, x1, x2 = self.core(x - w / 2, x + w / 2, now)   # zonder zijn armen
         if self.invert:
             x, x1, x2 = 1 - x, 1 - x2, 1 - x1
             fc = {"l": 1 - fc["r"], "r": 1 - fc["l"], "x": 1 - fc["x"]}
@@ -1506,6 +1597,8 @@ class CameraTracker(threading.Thread):
                 self.ctrl.observe(polls, zoom, self.zoom_max)
             step = self.ctrl.steer(now, x, x1, x2, fc, polls)
             dbg = self.ctrl.dbg
+            if dbg is not None:
+                dbg["arm"] = 1 if self.core.active else 0
             lr = self.ctrl.learned()      # alleen echt gemeten (zonder positie zit de zoom in `gain`)
             if lr and self.cam_id:
                 LEARNED[self.cam_id] = lr
