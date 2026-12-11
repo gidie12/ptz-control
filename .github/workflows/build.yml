@@ -90,6 +90,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PTZ_VERSION: ${{ needs.versie.outputs.versie }}
+      # 🧑 statistiek standaard aan in de losse app (telemetrie.py); leeg = uit. Zet ze onder Settings → Secrets → Actions.
+      PTZ_STAT_URL: ${{ secrets.PTZ_STAT_URL }}
+      PTZ_STAT_TOKEN: ${{ secrets.PTZ_STAT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -135,6 +138,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PTZ_INSTALL = "0"
+          $env:PTZ_TELEMETRIE = "0"   # rooktest telt niet mee in de statistiek
           $env:PTZ_DATA = "$env:RUNNER_TEMP\ptzdata"
           $p = Start-Process -FilePath "dist\PTZ Control.exe" -ArgumentList "--no-open","--no-tray","--port","8765" -PassThru
           $ok = $false
@@ -150,6 +154,7 @@ jobs:
         if: matrix.naam == 'macos'
         run: |
           export PTZ_DATA="$RUNNER_TEMP/ptzdata"
+          export PTZ_TELEMETRIE=0   # rooktest telt niet mee in de statistiek
           "dist/PTZ Control.app/Contents/MacOS/PTZ Control" --no-open --no-tray --port 8765 &
           for i in $(seq 1 40); do sleep 1; curl -fs http://127.0.0.1:8765/ | grep -q "PTZ Control" && ok=1 && break; done
           curl -fs -X POST -d '{}' http://127.0.0.1:8765/api/quit || true

@@ -489,7 +489,9 @@ def _telem_cams():
 
 TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_info, lambda: bool(TRACKERS),
                        _telem_cams, None, broadcast,
-                       lambda msg, kind: ACTLOG.add(msg, kind, who="Statistiek"))
+                       lambda msg, kind: ACTLOG.add(msg, kind, who="Statistiek"),
+                       # 🧑 losse app uit een release: ingebouwd adres + token, standaard aan (statistiek.json in RES_DIR)
+                       builtin=_telem.load_builtin(RES_DIR) if FROZEN else None)
 
 
 # ---------------------------------------------------------------- helpers

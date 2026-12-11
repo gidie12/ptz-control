@@ -1810,7 +1810,7 @@
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
   <p class="small">Stuurt anonieme cijfers naar je <b>eigen</b> overzichtspagina (een Cloudflare Worker), zodat je per versie ziet of het
-    volgen beter wordt en hoe vaak PTZ Control gebruikt wordt. Er gaat niets weg zolang hier geen adres en token staan.</p>
+    volgen beter wordt en hoe vaak PTZ Control gebruikt wordt. <span id="stIntro">Er gaat niets weg zolang hier geen adres en token staan.</span></p>
   <div class="bsec">
     <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stOn"> Statistiek versturen</label>
     <div class="row small">Adres <input type="text" id="stUrl" maxlength="200" placeholder="https://statistiek.jouwdomein.nl" style="flex:1;min-width:220px" autocomplete="off"></div>
@@ -5863,8 +5863,12 @@ async function statsLoad() {
 function statsRender() {
   if (!stats) { songsStat($("#stStat"), "err", "Deze server kent de statistiek nog niet (herstart PTZ Control)."); return; }
   $("#stOn").checked = stats.enabled; $("#stSess").checked = stats.sessions; $("#stLog").checked = stats.meetlog;
+  // 🧑 losse app uit een release: ingebouwd adres + token (nooit zichtbaar); eigen invullen mag nog steeds
+  $("#stIntro").textContent = stats.builtin ? "In deze versie staat het standaard aan, met een ingebouwd adres; zet het hier uit als je dat niet wilt."
+    : "Er gaat niets weg zolang hier geen adres en token staan.";
+  $("#stUrl").placeholder = stats.builtin ? "ingebouwd adres (standaard)" : "https://statistiek.jouwdomein.nl";
   if (document.activeElement !== $("#stUrl")) $("#stUrl").value = stats.url || "";
-  if (document.activeElement !== $("#stToken")) { $("#stToken").value = ""; $("#stToken").placeholder = stats.token_set ? "•••••• (opgeslagen)" : "(zelfde als INGEST_TOKEN van de Worker)"; }
+  if (document.activeElement !== $("#stToken")) { $("#stToken").value = ""; $("#stToken").placeholder = stats.token_set ? "•••••• (opgeslagen)" : stats.builtin ? "ingebouwd (niet zichtbaar)" : "(zelfde als INGEST_TOKEN van de Worker)"; }
   $("#stTokenClear").hidden = !stats.token_set;
   $("#stId").textContent = stats.id + "…";
   ["#stOn", "#stUrl", "#stToken", "#stTokenClear", "#stSess", "#stLog", "#stSend"].forEach(s => $(s).disabled = viewOnly());
@@ -5873,9 +5877,9 @@ function statsRender() {
   const q = stats.queued ? ` · ${stats.queued} klaar om te versturen` : "";
   if (stats.off_env) songsStat($("#stStat"), "off", "Uitgezet met PTZ_TELEMETRIE=0.");
   else if (!stats.enabled) songsStat($("#stStat"), "off", "Uit: er wordt niets verstuurd.");
-  else if (!stats.url || !stats.token_set) songsStat($("#stStat"), "err", "Vul het adres en het token van je Worker in.");
+  else if (!stats.active) songsStat($("#stStat"), "err", "Vul het adres en het token van je Worker in.");
   else if (stats.error) songsStat($("#stStat"), "err", `Versturen mislukt: ${stats.error}${q} · laatst gelukt: ${when}`);
-  else songsStat($("#stStat"), "ok", `● Aan · laatst verstuurd: ${when}${q}`);
+  else songsStat($("#stStat"), "ok", `● Aan${stats.builtin_used ? " (ingebouwd adres)" : ""} · laatst verstuurd: ${when}${q}`);
 }
 async function statsSave(part) {
   const j = await post("/api/telemetrie/config", part);

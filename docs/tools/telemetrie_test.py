@@ -168,6 +168,33 @@ check("uit: wachtrij leeg en niets meer verstuurd", not tm._queue() and len(GOT)
 tm.set_cfg({"token_clear": True})
 check("token wissen", not tm.public()["token_set"])
 
+# 10. 🧑 release met ingebouwd adres + token: standaard aan, token nooit zichtbaar, uitzetten blijft uit
+MODE["code"] = 200
+url2 = "http://127.0.0.1:%d" % srv.server_address[1]
+D2 = tempfile.mkdtemp()
+with open(os.path.join(D2, TM.BUILTIN_FILE), "w") as f:
+    json.dump({"url": url2, "token": TM.mask("geheim")}, f)
+raw = open(os.path.join(D2, TM.BUILTIN_FILE)).read()
+bi = TM.load_builtin(D2)
+check("ingebouwd: token niet als platte tekst in de app, wel terug te lezen", "geheim" not in raw and bi["token"] == "geheim")
+check("geen statistiek.json = geen ingebouwd adres", TM.load_builtin(tempfile.mkdtemp()) is None)
+logs = []
+D3 = tempfile.mkdtemp()
+t2 = TM.Telemetry(D3, lambda: "v1", lambda: {}, lambda: False, lambda: [], None, log=lambda m, k: logs.append(m), builtin=bi)
+pub = t2.public()
+check("nieuwe installatie: standaard aan met het ingebouwde adres", pub["enabled"] and pub["active"] and pub["builtin_used"])
+check("ingebouwd token niet in de UI en niet in telemetrie.json",
+      "geheim" not in json.dumps(pub) and not pub["token_set"] and pub["url"] == "")
+n = len(GOT)
+t2.tick()
+check("ingebouwd: seintje met het ingebouwde token", len(GOT) == n + 1 and GOT[-1][1]["authorization"] == "Bearer geheim")
+check("ingebouwd token niet opgeslagen", "geheim" not in open(os.path.join(D3, "telemetrie.json")).read())
+t2.set_cfg({"url": "https://ander.voorbeeld.nl"})
+check("eigen adres zonder eigen token: ingebouwd token gaat daar niet heen", not t2.active())
+t2.set_cfg({"url": "", "enabled": False})
+t3 = TM.Telemetry(D3, lambda: "v1", lambda: {}, lambda: False, lambda: [], None, builtin=bi)
+check("zelf uitgezet: blijft uit na een herstart", not t3.public()["enabled"] and not t3.first_default)
+
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")
 sys.exit(0 if ok else 1)

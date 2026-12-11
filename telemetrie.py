@@ -1,6 +1,9 @@
 """🧑 Statistiek: anonieme gebruikscijfers en volgdata naar je **eigen** Cloudflare Worker (map `telemetrie/`).
 
 Staat standaard uit en stuurt niets zolang er geen adres en token zijn ingevuld (Instellingen ▸ Statistiek).
+🧑 Uitzondering (op verzoek, 11 dec 2026): de **losse app** uit een release heeft een ingebouwd adres en token
+(`statistiek.json`, door de bouw-workflow gemaakt uit de GitHub-secrets `PTZ_STAT_URL` / `PTZ_STAT_TOKEN`) en staat
+dan bij een nieuwe installatie standaard **aan**. Het ingebouwde token komt nooit in de UI; uitzetten kan altijd.
 Wat er gaat (alles met een willekeurig installatie-ID, nooit namen, IP-adressen van camera's, wachtwoorden,
 presetnamen, beelden of gezichten):
 
@@ -37,6 +40,33 @@ TIMEOUT = 30
 RETRY = 300                 # s wachten na een mislukte verzending
 URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~\-/]*)?$")
 OFF = os.environ.get("PTZ_TELEMETRIE", "1") == "0"
+BUILTIN_FILE = "statistiek.json"
+_MASK = b"ptz-control-statistiek"
+
+
+def _unmask(v):
+    """Token staat licht versleuteld in de app (niet als platte tekst te vinden met zoeken). Geen echte beveiliging:
+    wie de app uit elkaar haalt kan het lezen; het token geeft alleen recht om statistiek te *sturen*."""
+    import base64  # noqa: PLC0415
+    raw = base64.b64decode(v)
+    return bytes(b ^ _MASK[i % len(_MASK)] for i, b in enumerate(raw)).decode("utf-8")
+
+
+def mask(token):
+    import base64  # noqa: PLC0415
+    raw = token.encode("utf-8")
+    return base64.b64encode(bytes(b ^ _MASK[i % len(_MASK)] for i, b in enumerate(raw))).decode("ascii")
+
+
+def load_builtin(res_dir):
+    """Ingebouwd adres + token van een release (statistiek.json naast index.html in de app), of None."""
+    try:
+        with open(os.path.join(res_dir, BUILTIN_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        url, tok = norm_url(d.get("url")), _unmask(d.get("token") or "")
+        return {"url": url, "token": tok} if url and tok else None
+    except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        return None
 
 
 def _ssl():
@@ -62,7 +92,8 @@ def norm_url(url):
 
 
 class Telemetry:
-    def __init__(self, data_dir, version_fn, info_fn, busy_fn, cams_fn, meetlog_path, on_change=None, log=None):
+    def __init__(self, data_dir, version_fn, info_fn, busy_fn, cams_fn, meetlog_path, on_change=None, log=None,
+                 builtin=None):
         """version_fn() → versie; info_fn() → dict met cijfers uit de config; busy_fn() → wordt er nu gevolgd;
         cams_fn() → cameranamen in volgorde (voor *Camera n*); log(msg, kind) → activiteitenlog."""
         self.path = os.path.join(data_dir, "telemetrie.json")
@@ -71,6 +102,8 @@ class Telemetry:
         self.meetlog_path = meetlog_path
         self.on_change = on_change or (lambda st: None)
         self.log = log or (lambda msg, kind: None)
+        self.builtin = builtin or None        # {"url", "token"} uit de release, of None
+        self.first_default = False            # nieuwe installatie: standaard aan gezet (één logregel bij de start)
         self.lock = threading.RLock()
         self.flush_lock = threading.Lock()   # één verzending tegelijk (achtergrond en *Nu versturen*)
         self.wake = threading.Event()
@@ -91,6 +124,10 @@ class Telemetry:
             st = {}
         if not isinstance(st, dict):
             st = {}
+        if not st and self.builtin and not OFF:
+            # nieuwe installatie van een release: standaard aan, met het ingebouwde adres en token
+            st = {"enabled": True, "log_pos": {"offset": 0}}
+            self.first_default = True
         st.setdefault("id", uuid.uuid4().hex)       # willekeurig, één keer verzonnen
         st.setdefault("enabled", False)
         st.setdefault("url", "")
@@ -119,14 +156,26 @@ class Telemetry:
             pass
 
     # ---- instellingen
+    def _url(self):
+        return self.st.get("url") or (self.builtin or {}).get("url") or ""
+
+    def _token(self):
+        """Eigen token gaat voor; anders het ingebouwde van de release (alleen als ook het ingebouwde adres geldt)."""
+        if self.st.get("token"):
+            return self.st["token"]
+        b = self.builtin or {}
+        return b.get("token", "") if not self.st.get("url") or self.st.get("url") == b.get("url") else ""
+
     def active(self):
-        return not OFF and bool(self.st.get("enabled") and self.st.get("url") and self.st.get("token"))
+        return not OFF and bool(self.st.get("enabled") and self._url() and self._token())
 
     def public(self):
         """Voor de UI (ook meekijkers): zonder het token."""
         with self.lock:
             return {"type": "telemetrie", "enabled": bool(self.st["enabled"]), "url": self.st["url"],
-                    "token_set": bool(self.st["token"]), "sessions": bool(self.st["sessions"]),
+                    "token_set": bool(self.st["token"]), "builtin": bool(self.builtin),
+                    "builtin_used": bool(self.builtin) and not self.st["token"] and not self.st["url"],
+                    "sessions": bool(self.st["sessions"]),
                     "meetlog": bool(self.st["meetlog"]), "id": self.st["id"][:8], "off_env": OFF,
                     "active": self.active(), "queued": len(self._queue()), "error": self.error,
                     "last_sent": self.st.get("last_sent"), "sent": dict(self.st["sent"])}
@@ -224,9 +273,9 @@ class Telemetry:
 
     # ---- versturen
     def _post(self, path, data, ctype, headers=None):
-        url = self.st["url"] + path
+        url = self._url() + path
         req = urllib.request.Request(url, data=data, method="POST", headers={
-            "Content-Type": ctype, "Authorization": "Bearer " + self.st["token"],
+            "Content-Type": ctype, "Authorization": "Bearer " + self._token(),
             "User-Agent": "PTZControl/" + str(self.version_fn() or "onbekend"), **(headers or {})})
         ctx = _ssl() if url.startswith("https://") else None
         with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as r:
@@ -462,5 +511,9 @@ class Telemetry:
                 pass
 
     def start(self):
+        if self.first_default:
+            self.log("Statistiek staat aan: anonieme cijfers over gebruik en volgen (geen beelden, namen of "
+                     "wachtwoorden). Uitzetten: Instellingen → Statistiek", "systeem")
+            self._save()
         if not OFF:
             threading.Thread(target=self._loop, daemon=True, name="telemetrie").start()

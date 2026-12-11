@@ -7,8 +7,8 @@ Je eigen overzichtspagina met:
   was, de afwijking, richtingwissels en persoonswissels;
 - de volledige **meetlogs** van het volgen (om te downloaden en naar Claude te sturen voor een analyse).
 
-PTZ Control stuurt dit alleen als je het onder **Menu → Instellingen → Statistiek** aanzet en daar het adres en het
-token invult. Er gaan nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of IP-adressen mee.
+PTZ Control stuurt dit als je het onder **Menu → Instellingen → Statistiek** aanzet en daar het adres en het token
+invult, of vanzelf in een release met een ingebouwd adres (stap 8). Er gaan nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of IP-adressen mee.
 
 ![Overzichtspagina](../../docs/screenshots/statistiek-overzicht.png)
 
@@ -57,6 +57,16 @@ computer. Alle opdrachten in deze map (`cloudflare/statistiek`).
 7. **In PTZ Control**: Menu → Instellingen → **Statistiek**: vink *Statistiek versturen* aan, vul het adres (stap 5
    of 6) en het `INGEST_TOKEN` in en klik **Nu versturen**. Op de overzichtspagina (log in met een willekeurige
    gebruikersnaam en het `VIEW_PASSWORD`) staat de installatie er dan direct bij.
+
+8. **Standaard aan in de losse app** (releases): zet in GitHub bij de repo onder *Settings → Secrets and variables →
+   Actions* twee *repository secrets*: `PTZ_STAT_URL` (het adres uit stap 5 of 6) en `PTZ_STAT_TOKEN` (het
+   `INGEST_TOKEN`). De bouw-workflow bakt ze dan in de app (`statistiek.json`, token licht versleuteld). Elke nieuwe
+   installatie van die release stuurt daarna vanzelf statistiek, zonder dat iemand iets hoeft in te vullen; uitzetten
+   kan onder Instellingen → Statistiek. Zonder secrets blijft het in de app uit tot iemand het zelf invult.
+
+   Let op: het token zit in de app en iedereen die de app uit elkaar haalt kan het vinden. Het geeft alleen recht om
+   statistiek te **sturen** (niet om iets te lezen); het ergste wat iemand ermee kan is nepcijfers sturen. Dan maak je een
+   nieuw token (`wrangler secret put INGEST_TOKEN` + het secret in GitHub) en breng je een nieuwe release uit.
 
 **Extra beveiliging (optioneel):** zet in het dashboard *Zero Trust → Access* een applicatie op je eigen adres met
 alleen jouw e-mailadres, en sluit het pad `/v1/` uit (daar komt PTZ Control binnen, met het token).
