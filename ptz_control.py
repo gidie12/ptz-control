@@ -221,7 +221,35 @@ def broadcast(event):
 # 🧑 Wie deed wat, vanaf welk apparaat, plus fouten van camera's en de videomixer. Eén log voor de hele server
 # (alle workspaces), in DATA_DIR/activiteit.log. Verzoeken worden gelogd in Handler.do_POST (met apparaat);
 # systeemgebeurtenissen (camera weg/terug, mixer, YouTube, taken, updates) via _observe() op de SSE-events.
-ACTLOG = _actlog.Log(os.path.join(DATA_DIR, "activiteit.log"), lambda e: broadcast({"type": "log", "entry": e}))
+def _on_log(e):
+    broadcast({"type": "log", "entry": e})
+    if e.get("kind") == "fout" and "TEL" in globals():
+        TEL.count("fout_" + _fout_soort(e))      # 🧑 statistiek: fouten per soort (alleen het aantal)
+
+
+def _fout_soort(e):
+    """Soort fout voor de statistiek (de tekst zelf gaat nooit mee)."""
+    who, msg = e.get("who") or "", e.get("msg") or ""
+    if who in ("ProPresenter", "Voordienst app"):
+        return "liederen"
+    if who == "Statistiek":
+        return "statistiek"
+    if msg.startswith("Camera niet bereikbaar"):
+        return "camera_weg"
+    if msg.startswith("Videomixer"):
+        return "mixer"
+    if msg.startswith("Volgen"):
+        return "volgen"
+    if msg.startswith("Klaar met fouten"):
+        return "taak"
+    if msg.startswith("Bediening geweigerd") or "pincode" in msg:
+        return "toegang"
+    if " mislukt" in msg:
+        return "commando"
+    return "overig"
+
+
+ACTLOG = _actlog.Log(os.path.join(DATA_DIR, "activiteit.log"), _on_log)
 OBSERVED = {"camstatus", "midi", "youtube", "job", "update", "track"}
 _OBS = {"cam": {}, "midi": None, "yt": None, "job": False, "upd": None, "track": {}}
 JOB_LABEL = {"capture": "Uitlezen van camera's", "apply": "Terugzetten naar camera's",
@@ -388,6 +416,9 @@ def describe_request(path, body, code, resp):
     elif path == "/api/telemetrie/config":
         on = (resp or {}).get("enabled") if isinstance(resp, dict) else None
         msg = "Statistiek " + ("aangezet" if on else "uitgezet" if on is False else "instellen")
+    elif path == "/api/melding":
+        nr = (resp or {}).get("nummer") if isinstance(resp, dict) else None
+        msg = ("Probleem gemeld" if body.get("soort") == "probleem" else "Idee voorgesteld") + (f" ({nr})" if nr else "")
     elif path == "/api/midi/record":
         msg = "Verkenning videomixer " + ("gestart" if body.get("on") else "gestopt")
     elif path == "/api/backup/restore":
@@ -458,6 +489,7 @@ def _restart():
     """Server opnieuw starten na bijwerken (zelfde Terminal-venster; browser niet opnieuw openen)."""
     args = [a for a in sys.argv[1:] if a != "--open"]
     sys.stdout.flush()
+    TEL.clean_exit()
     os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), *args])
 
 
@@ -484,6 +516,94 @@ def _telem_info():
 def _telem_cams():
     return [c.get("name") or c.get("id") for c in (load_config().get("cameras") or [])]
 
+# ---- 🧑 Probleem melden / Idee voorstellen (Hulp-menu, alleen als iemand zelf op Versturen klikt)
+REPORT_TOPICS = ("presets", "volgen", "xbox", "volledig", "anders")
+_IP_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b")
+
+
+def _report_names():
+    """Namen die nooit mee mogen: camera's (→ Camera n), presets, workspaces, profielen."""
+    cfg = load_config()
+    cams = [(c.get("name") or "", f"Camera {i + 1}") for i, c in enumerate(cfg.get("cameras") or [])]
+    other = []
+    for c in cfg.get("cameras") or []:
+        pr = c.get("presets") or {}
+        other += [(v.get("name") if isinstance(v, dict) else v) or "" for v in pr.values()] if isinstance(pr, dict) else []
+    other += [w.get("name") or "" for w in WS["list"]]
+    other += [p.get("name") or "" for p in cfg.get("pad_profiles") or []] + [cfg.get("pad_std_name") or ""]
+    return [(n, r) for n, r in cams if len(n) >= 2], [n for n in other if isinstance(n, str) and len(n) >= 3]
+
+
+def _report_clean(text, cams, other):
+    for n, r in sorted(cams, key=lambda x: -len(x[0])):
+        text = text.replace(n, r)
+    for n in sorted(set(other), key=len, reverse=True):
+        text = text.replace(n, "…")
+    return _IP_RE.sub("x.x.x.x", text)
+
+
+def report_attachments(want):
+    """Bijlagen voor een melding, al geanonimiseerd. `want` = {log, meetlog, instellingen}: bools."""
+    cams, other = _report_names()
+    out = {}
+    if want.get("log"):
+        since = time.time() - 3600
+        who_map, lines = {}, []
+        for e in ACTLOG.all():
+            if (e.get("last") or e.get("t") or 0) < since:
+                continue
+            w = e.get("who") or ""
+            if w and (e.get("ip") or "(" in w) and w != "deze computer":     # een ander apparaat: naam + IP weg
+                w = who_map.setdefault(w, f"Apparaat {len(who_map) + 1}")
+            msg = "(lied)" if e.get("kind") == "lied" else _report_clean(e.get("msg") or "", cams, other)
+            cam = _report_clean(e.get("cam") or "", cams, other)
+            n = f" ×{e['n']}" if (e.get("n") or 1) > 1 else ""
+            lines.append(f"{time.strftime('%H:%M:%S', time.localtime(e.get('t') or 0))}  {e.get('kind')}"
+                         f"{'  ' + cam if cam else ''}{'  · ' + w if w else ''}  {msg}{n}")
+        out["log"] = "\n".join(lines[-500:]) or "(geen regels in het laatste uur)"
+    if want.get("meetlog"):
+        names = [c for c, _ in cams]
+        try:
+            with open(TRACK_LOG_PATH, "r", encoding="utf-8-sig", errors="replace") as f:
+                rows = f.read().splitlines()
+            head, rows = rows[0], [r for r in rows[1:] if r.strip()][-3000:]
+            out["meetlog"] = "\n".join([head] + [TEL._anon(r, names) for r in rows])
+        except (OSError, IndexError):
+            out["meetlog"] = "(nog geen meetlog)"
+    if want.get("instellingen"):
+        cfg = load_config()
+        cams_out = []
+        for c in cfg.get("cameras") or []:
+            cams_out.append({"protocol": c.get("protocol"), "presets_met_naam": len(c.get("presets") or {}),
+                             "posities_bewaard": len(c.get("saved_positions") or {}),
+                             "inlog": bool(c.get("user")), "volgstream_eigen": bool(c.get("stream_url")),
+                             "volgsnelheid": c.get("track_speed"), "omgekeerd": bool(c.get("track_invert")),
+                             "kader": c.get("track_frame"), "afstelling": c.get("track_tune"),
+                             "grenzen": bool(c.get("track_limits")), "geleerd": c.get("track_learned")})
+        info = _telem_info()
+        out["instellingen"] = json.dumps({"tegels": cfg.get("preset_count"), "cameras": cams_out,
+                                          "functies": info.get("functies"), "profielen": info.get("profielen"),
+                                          "workspaces": info.get("workspaces")}, ensure_ascii=False, indent=1)
+    return out
+
+
+def report_body(body):
+    soort = body.get("soort")
+    if soort not in ("probleem", "idee"):
+        raise ValueError("Onbekende soort melding")
+    tekst = str(body.get("tekst") or "").strip()[:4000]
+    if len(tekst) < 3:
+        raise ValueError("Schrijf eerst wat er mis ging" if soort == "probleem" else "Schrijf eerst je idee")
+    want = body.get("bijlagen") or {}
+    if soort == "idee":
+        want = {"instellingen": bool(want.get("instellingen"))}
+    out = {"soort": soort, "tekst": tekst, "wanneer": str(body.get("wanneer") or "").strip()[:2000],
+           "bijlagen": report_attachments({k: bool(v) for k, v in want.items()})}
+    if soort == "idee":
+        out["onderwerp"] = body.get("onderwerp") if body.get("onderwerp") in REPORT_TOPICS else "anders"
+    return out
+
+
 
 TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_info, lambda: bool(TRACKERS),
                        _telem_cams, None, broadcast,
@@ -491,6 +611,7 @@ TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_i
                        # 🧑 adres + token nooit in de UI: ingebouwd in een release (statistiek.json in RES_DIR) of
                        # PTZ_STAT_URL/PTZ_STAT_TOKEN; dan standaard aan, de app kan het alleen uitzetten
                        builtin=_telem.load_builtin(RES_DIR))
+UPD.before_exit = TEL.clean_exit       # bijwerken stopt de app met os._exit: netjes afgesloten
 
 
 # ---------------------------------------------------------------- helpers
@@ -931,6 +1052,8 @@ def do_action(cam, action, args, info=None):
         mark_adjusted(cam["id"])
     if action == "preset_call":
         TEL.count("presets")
+    elif action == "preset_set":
+        TEL.count("preset_opslaan")
     if action in ("zoom", "home", "preset_call") and (action != "zoom" or args.get("dir") == "stop"):
         with ZOOM_LOCK:                   # zoom veranderd: oude meting telt niet meer
             ZOOM.setdefault(cam["id"], {})["t"] = 0
@@ -1231,6 +1354,8 @@ try:
     import tracker as _tracker
 except Exception as _e:  # noqa: BLE001
     _tracker = None
+if _tracker is not None:
+    _tracker.ON_CRASH = lambda e: TEL.crash(type(e), e, e.__traceback__, "volgen")
 TRACKERS = {}
 TRACK_STATUS = {}
 TRACK_LOCK = threading.Lock()
@@ -1399,6 +1524,9 @@ def start_tracking(cam, pick=None):
     if osd_is_open(cam["id"]):
         raise RuntimeError("Het OSD-menu staat open op deze camera: sluit het eerst.")
     stop_tracking(cam["id"], halt=True, quiet=True)
+    TEL.count("volg_starts")
+    if pick is not None:
+        TEL.count("volg_aangeklikt")
     det = get_detector()
     faces = get_faces()
     with TRACK_LOCK:
@@ -2624,6 +2752,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {**LD.snapshot(), "config": _liederen.public_cfg(_liederen_cfg())})
         if u.path == "/api/telemetrie":
             return self._send(200, TEL.public())
+        if u.path == "/api/melding/voorbeeld":     # 🧑 wat er verstuurd zou worden (alleen bij bedienrecht)
+            if not self._authorized():
+                return self._send(403, {"error": "Pincode nodig", "need_pin": True})
+            q = parse_qs(u.query)
+            want = {k: q.get(k, ["0"])[0] == "1" for k in ("log", "meetlog", "instellingen")}
+            return self._send(200, {"bijlagen": report_attachments(want), "kan": TEL.can_report()})
         if u.path == "/api/midi/log":
             seq = int(parse_qs(u.query).get("since", ["0"])[0] or 0)
             return self._send(200, MIDI.log_since(seq))
@@ -2959,6 +3093,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, **TEL.set_cfg(body)})
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
+        if u.path == "/api/melding":
+            try:
+                return self._send(200, {"ok": True, "nummer": TEL.report(report_body(body))})
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
 
         if u.path == "/api/midi/fake_press" and _midi.FAKE:   # alleen met PTZ_MIDI_FAKE (tests)
             if "fader" in body:
@@ -3249,6 +3388,7 @@ def _tray(url, lan_url):
     img = Image.open(os.path.join(RES_DIR, "icon.png"))
     def installeren(icon, _item=None):
         if win_install(ask=False):   # geïnstalleerde versie wacht op de poort; dit proces stopt
+            TEL.clean_exit()
             icon.stop()
             os._exit(0)
 
@@ -3298,6 +3438,7 @@ def shutdown(code=0):
                 pass
         osd_close_all()
         ACTLOG.flush()
+        TEL.clean_exit()
 
     t = threading.Thread(target=opruimen, daemon=True, name="afsluiten")
     t.start()
@@ -3350,6 +3491,10 @@ def _signalen():
 class PTZServer(ThreadingHTTPServer):
     """Op Windows laat SO_REUSEADDR een tweede programma op dezelfde poort binden (dan merken we niet dat hij bezet
     is): daar exclusief binden. Op Mac/Linux blijft SO_REUSEADDR (snel herstarten na een update)."""
+
+    def handle_error(self, request, client_address):
+        TEL.crash(*sys.exc_info(), where="http")   # 🧑 statistiek: fout in een verzoek (soort + plek, geen tekst)
+        super().handle_error(request, client_address)
     if sys.platform == "win32":
         allow_reuse_address = False
 

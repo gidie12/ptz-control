@@ -351,6 +351,10 @@ class Updater:
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print(f"Nieuwe versie gedownload; PTZ Control wordt vervangen en opnieuw gestart ({app}).")
             time.sleep(0.5)
+            try:
+                (getattr(self, "before_exit", None) or (lambda: None))()
+            except Exception:  # noqa: BLE001
+                pass
             os._exit(0)
         except Exception as e:  # noqa: BLE001
             self._set(installing=False, progress=None, error=f"Bijwerken mislukt: {e}")

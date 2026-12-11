@@ -216,13 +216,25 @@ Geef elk apparaat onderin het venster een **naam** (bijv. *iPad regie*); die kom
 ## Statistiek
 PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het volgen per versie **beter wordt** en hoe vaak de app gebruikt wordt. In de losse app staat dit standaard **aan**; uitzetten kan onder **Menu → Instellingen → Statistiek** (dan blijft het uit, ook na een herstart). Het adres en het token zitten in de app en zijn nergens te zien of te wijzigen.
 
-- **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoeveel presets er opgeroepen zijn en welke functies aan staan.
+- **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoe vaak de app gestart is, hoeveel presets er opgeroepen en opgeslagen zijn, hoe vaak er gevolgd is (automatisch of op een aangeklikte persoon) en welke functies aan staan.
+- **Fouten** (in hetzelfde dagelijkse seintje): hoe vaak er per soort iets misging (camera niet bereikbaar, commando mislukt, volgen, videomixer, liederen, …), fouten in de app zelf (alleen het soort fout en waar in de code, nooit de foutmelding) en hoe vaak de app stopte zonder *Afsluiten* (crash, of de computer werd uitgezet).
 - **Per keer volgen** (per camera, na minstens 10 s): hoe vaak de persoon buiten het kader of (bijna) uit beeld was, de gemiddelde afwijking, richtingwissels per minuut, persoonswissels, beelden per seconde, de gemeten draaisnelheid per stap en vertraging, en de afstelling. Dezelfde maten als de simulatie `volg_test.py`, maar dan in de kerk gemeten.
 - **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst).
 
 Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uit de broncode gaat er niets weg, tenzij `PTZ_STAT_URL` en `PTZ_STAT_TOKEN` gezet zijn; `PTZ_TELEMETRIE=0` zet het op een computer helemaal uit. De cijfers komen op een eigen overzichtspagina (een Cloudflare Worker in de aparte privé-repo `ptz-statistiek`).
 
 <img src="docs/screenshots/statistiek.png" width="520" alt="Statistiek instellen">
+
+## Probleem melden en idee voorstellen
+Onder **Menu → Hulp** staan **Probleem melden…** en **Idee voorstellen…**. Er gaat alleen iets naar de makers als je zelf op **Versturen** klikt; dat kan ook als de statistiek uit staat.
+
+- **Probleem melden**: het venster zegt bovenaan duidelijk dat je gegevens ter analyse verstuurt. Je beschrijft wat er misging en kiest wat er meegaat: het activiteitenlog van het laatste uur, het meetlog van het volgen en de instellingen. Onder *Bekijk wat er verstuurd wordt* zie je vooraf precies de inhoud.
+- **Idee voorstellen**: kies waar het over gaat (presets, persoon volgen, Xbox-controller, volledig scherm, iets anders) en beschrijf je idee. Alleen je tekst gaat mee, je instellingen alleen als je dat aanvinkt.
+- Na het versturen krijg je een **meldingsnummer** (bijv. *PTZ-7K3QX2*). Zonder internet blijft de melding klaarstaan en gaat hij later.
+
+Namen gaan nooit mee: camera's worden *Camera 1, 2, 3*, andere apparaten *Apparaat 1*, presetnamen, workspaces en profielnamen worden weggelaten, IP-adressen worden *x.x.x.x*, liedtitels gaan niet mee en wachtwoorden of camera-adressen nooit. Alleen wat je zelf in het tekstveld typt, gaat letterlijk mee.
+
+<img src="docs/screenshots/probleem-melden.png" width="420" alt="Probleem melden"> <img src="docs/screenshots/idee-voorstellen.png" width="420" alt="Idee voorstellen">
 
 
 ## Tabletweergave
