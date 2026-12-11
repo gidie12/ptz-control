@@ -617,6 +617,7 @@ class CameraPoller(threading.Thread):
 
 
 # ---------------------------------------------------------------- pan-regelaar
+ON_CRASH = None   # server: fout in de volglus → statistiek (alleen soort + plek in de code)
 LEARNED = {}   # cam_id -> wat de regelaar over de camera leerde (`PanFollower.learned()`); de server bewaart het
 
 
@@ -1794,6 +1795,11 @@ class CameraTracker(threading.Thread):
             if self.poller:
                 self.poller.stop()
             if crashed is not None:
+                try:
+                    if ON_CRASH:
+                        ON_CRASH(crashed)          # 🧑 statistiek (alleen soort + plek in de code)
+                except Exception:  # noqa: BLE001
+                    pass
                 try:
                     self._status(f"volgen gestopt door een fout: {crashed}", force=True, problem=True,
                                  detail=f"{type(crashed).__name__}: {crashed}")

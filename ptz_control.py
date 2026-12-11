@@ -221,7 +221,35 @@ def broadcast(event):
 # 🧑 Wie deed wat, vanaf welk apparaat, plus fouten van camera's en de videomixer. Eén log voor de hele server
 # (alle workspaces), in DATA_DIR/activiteit.log. Verzoeken worden gelogd in Handler.do_POST (met apparaat);
 # systeemgebeurtenissen (camera weg/terug, mixer, YouTube, taken, updates) via _observe() op de SSE-events.
-ACTLOG = _actlog.Log(os.path.join(DATA_DIR, "activiteit.log"), lambda e: broadcast({"type": "log", "entry": e}))
+def _on_log(e):
+    broadcast({"type": "log", "entry": e})
+    if e.get("kind") == "fout" and "TEL" in globals():
+        TEL.count("fout_" + _fout_soort(e))      # 🧑 statistiek: fouten per soort (alleen het aantal)
+
+
+def _fout_soort(e):
+    """Soort fout voor de statistiek (de tekst zelf gaat nooit mee)."""
+    who, msg = e.get("who") or "", e.get("msg") or ""
+    if who in ("ProPresenter", "Voordienst app"):
+        return "liederen"
+    if who == "Statistiek":
+        return "statistiek"
+    if msg.startswith("Camera niet bereikbaar"):
+        return "camera_weg"
+    if msg.startswith("Videomixer"):
+        return "mixer"
+    if msg.startswith("Volgen"):
+        return "volgen"
+    if msg.startswith("Klaar met fouten"):
+        return "taak"
+    if msg.startswith("Bediening geweigerd") or "pincode" in msg:
+        return "toegang"
+    if " mislukt" in msg:
+        return "commando"
+    return "overig"
+
+
+ACTLOG = _actlog.Log(os.path.join(DATA_DIR, "activiteit.log"), _on_log)
 OBSERVED = {"camstatus", "midi", "youtube", "job", "update", "track"}
 _OBS = {"cam": {}, "midi": None, "yt": None, "job": False, "upd": None, "track": {}}
 JOB_LABEL = {"capture": "Uitlezen van camera's", "apply": "Terugzetten naar camera's",
@@ -458,6 +486,7 @@ def _restart():
     """Server opnieuw starten na bijwerken (zelfde Terminal-venster; browser niet opnieuw openen)."""
     args = [a for a in sys.argv[1:] if a != "--open"]
     sys.stdout.flush()
+    TEL.clean_exit()
     os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), *args])
 
 
@@ -491,6 +520,7 @@ TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_i
                        # 🧑 adres + token nooit in de UI: ingebouwd in een release (statistiek.json in RES_DIR) of
                        # PTZ_STAT_URL/PTZ_STAT_TOKEN; dan standaard aan, de app kan het alleen uitzetten
                        builtin=_telem.load_builtin(RES_DIR))
+UPD.before_exit = TEL.clean_exit       # bijwerken stopt de app met os._exit: netjes afgesloten
 
 
 # ---------------------------------------------------------------- helpers
@@ -931,6 +961,8 @@ def do_action(cam, action, args, info=None):
         mark_adjusted(cam["id"])
     if action == "preset_call":
         TEL.count("presets")
+    elif action == "preset_set":
+        TEL.count("preset_opslaan")
     if action in ("zoom", "home", "preset_call") and (action != "zoom" or args.get("dir") == "stop"):
         with ZOOM_LOCK:                   # zoom veranderd: oude meting telt niet meer
             ZOOM.setdefault(cam["id"], {})["t"] = 0
@@ -1231,6 +1263,8 @@ try:
     import tracker as _tracker
 except Exception as _e:  # noqa: BLE001
     _tracker = None
+if _tracker is not None:
+    _tracker.ON_CRASH = lambda e: TEL.crash(type(e), e, e.__traceback__, "volgen")
 TRACKERS = {}
 TRACK_STATUS = {}
 TRACK_LOCK = threading.Lock()
@@ -1399,6 +1433,9 @@ def start_tracking(cam, pick=None):
     if osd_is_open(cam["id"]):
         raise RuntimeError("Het OSD-menu staat open op deze camera: sluit het eerst.")
     stop_tracking(cam["id"], halt=True, quiet=True)
+    TEL.count("volg_starts")
+    if pick is not None:
+        TEL.count("volg_aangeklikt")
     det = get_detector()
     faces = get_faces()
     with TRACK_LOCK:
@@ -3249,6 +3286,7 @@ def _tray(url, lan_url):
     img = Image.open(os.path.join(RES_DIR, "icon.png"))
     def installeren(icon, _item=None):
         if win_install(ask=False):   # geïnstalleerde versie wacht op de poort; dit proces stopt
+            TEL.clean_exit()
             icon.stop()
             os._exit(0)
 
@@ -3298,6 +3336,7 @@ def shutdown(code=0):
                 pass
         osd_close_all()
         ACTLOG.flush()
+        TEL.clean_exit()
 
     t = threading.Thread(target=opruimen, daemon=True, name="afsluiten")
     t.start()
@@ -3350,6 +3389,10 @@ def _signalen():
 class PTZServer(ThreadingHTTPServer):
     """Op Windows laat SO_REUSEADDR een tweede programma op dezelfde poort binden (dan merken we niet dat hij bezet
     is): daar exclusief binden. Op Mac/Linux blijft SO_REUSEADDR (snel herstarten na een update)."""
+
+    def handle_error(self, request, client_address):
+        TEL.crash(*sys.exc_info(), where="http")   # 🧑 statistiek: fout in een verzoek (soort + plek, geen tekst)
+        super().handle_error(request, client_address)
     if sys.platform == "win32":
         allow_reuse_address = False
 

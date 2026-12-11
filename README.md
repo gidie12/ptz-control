@@ -216,7 +216,8 @@ Geef elk apparaat onderin het venster een **naam** (bijv. *iPad regie*); die kom
 ## Statistiek
 PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het volgen per versie **beter wordt** en hoe vaak de app gebruikt wordt. In de losse app staat dit standaard **aan**; uitzetten kan onder **Menu → Instellingen → Statistiek** (dan blijft het uit, ook na een herstart). Het adres en het token zitten in de app en zijn nergens te zien of te wijzigen.
 
-- **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoeveel presets er opgeroepen zijn en welke functies aan staan.
+- **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoe vaak de app gestart is, hoeveel presets er opgeroepen en opgeslagen zijn, hoe vaak er gevolgd is (automatisch of op een aangeklikte persoon) en welke functies aan staan.
+- **Fouten** (in hetzelfde dagelijkse seintje): hoe vaak er per soort iets misging (camera niet bereikbaar, commando mislukt, volgen, videomixer, liederen, …), fouten in de app zelf (alleen het soort fout en waar in de code, nooit de foutmelding) en hoe vaak de app stopte zonder *Afsluiten* (crash, of de computer werd uitgezet).
 - **Per keer volgen** (per camera, na minstens 10 s): hoe vaak de persoon buiten het kader of (bijna) uit beeld was, de gemiddelde afwijking, richtingwissels per minuut, persoonswissels, beelden per seconde, de gemeten draaisnelheid per stap en vertraging, en de afstelling. Dezelfde maten als de simulatie `volg_test.py`, maar dan in de kerk gemeten.
 - **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst).
 

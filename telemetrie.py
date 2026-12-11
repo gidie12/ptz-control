@@ -12,6 +12,11 @@ presetnamen, beelden of gezichten):
   de app aanstond, minuten volgen, aantal opgeroepen presets, welke functies aan staan.
 * **Samenvatting per volgsessie** (`/v1/sessie`, `tracker.SessionStats`): hoe goed het volgen ging (buiten het
   kader, uit beeld, afwijking, richtingwissels, …) plus de afstelling en de gemeten draaisnelheid.
+* **Stabiliteit** (in het dagelijkse seintje, sinds 11 dec 2026): fouten per soort uit het activiteitenlog
+  (`fouten`: camera_weg, commando, volgen, mixer, liederen, taak, toegang, overig), fouten in de code (`crashes`:
+  alleen het soort fout en de plek in de code, bijv. `KeyError` in `tracker.py:812 _pick`, **nooit** de
+  foutmelding zelf: daar kan een IP-adres of naam in staan) en hoe vaak de app niet via *Afsluiten* stopte
+  (`tellers.onverwacht_gestopt`; `tellers.computer_uit` als de computer sindsdien opnieuw is opgestart).
 * **Meetlog** (`/v1/meetlog`): de nieuwe regels van `volgen.csv`, ingepakt (gzip), met de cameranaam vervangen
   door *Camera n*. Pas als er 2 minuten niet gevolgd wordt.
 
@@ -26,8 +31,11 @@ import os
 import platform
 import re
 import ssl
+import subprocess
+import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
@@ -42,6 +50,47 @@ RETRY = 300                 # s wachten na een mislukte verzending
 URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~\-/]*)?$")
 OFF = os.environ.get("PTZ_TELEMETRIE", "1") == "0"
 BUILTIN_FILE = "statistiek.json"
+CRASH_KEEP = 30             # verschillende code-fouten bewaren tot het volgende seintje
+CRASH_SEND = 20             # hooguit zoveel in één seintje (de vaakst voorkomende)
+# fouten van buitenaf (verbinding verbroken door de browser e.d.): geen fout in de code
+CRASH_SKIP = ("KeyboardInterrupt", "SystemExit", "BrokenPipeError", "ConnectionResetError", "ConnectionAbortedError")
+OWN_CODE = {"ptz_control.py", "tracker.py", "backup.py", "youtube.py", "updater.py", "wininstall.py", "midi.py",
+            "roland_v1hd.py", "liederen.py", "actlog.py", "oefen.py", "telemetrie.py"}
+
+
+def crash_sig(exc_type, tb, where=""):
+    """Kenmerk van een fout in de code: soort + de laatste plekken in onze eigen bestanden. Bewust zonder de
+    foutmelding (daar kan een IP-adres, cameranaam of pad in staan); bestandsnamen zonder map."""
+    frames = []
+    try:
+        for fr in traceback.extract_tb(tb):
+            base = os.path.basename(fr.filename or "")
+            frames.append((base, fr.lineno, fr.name, base in OWN_CODE))
+    except Exception:  # noqa: BLE001
+        frames = []
+    own = [f for f in frames if f[3]] or frames[-1:]
+    plek = " < ".join(f"{b}:{n} {fn}" for b, n, fn, _ in reversed(own[-3:]))
+    soort = getattr(exc_type, "__name__", str(exc_type))[:60]
+    return {"soort": soort, "waar": (where or "")[:20], "plek": plek[:200]}
+
+
+def _boot_time():
+    """Wanneer de computer is opgestart (Unix-tijd), of None. ⚠️ Windows met *snel opstarten* telt een gewone
+    uitschakeling niet als herstart; dan lijkt *computer uit* op *onverwacht gestopt*."""
+    try:
+        if sys.platform == "win32":
+            import ctypes  # noqa: PLC0415
+            k = ctypes.windll.kernel32
+            k.GetTickCount64.restype = ctypes.c_ulonglong
+            return time.time() - k.GetTickCount64() / 1000.0
+        if sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=3).stdout
+            m = re.search(r"sec = (\d+)", out)
+            return float(m.group(1)) if m else None
+        with open("/proc/uptime", encoding="ascii") as f:
+            return time.time() - float(f.read().split()[0])
+    except Exception:  # noqa: BLE001
+        return None
 _MASK = b"ptz-control-statistiek"
 
 
@@ -148,6 +197,8 @@ class Telemetry:
         st.setdefault("log_pos", None)
         st.setdefault("sent", {"ping": 0, "sessie": 0, "meetlog": 0})
         st.setdefault("last_sent", None)
+        st.setdefault("crashes", {})          # {kenmerk: {soort, waar, plek, n, versie}} tot het volgende seintje
+        st.setdefault("run", None)            # {versie, beat}: draait nu; weg = netjes afgesloten
         return st
 
     def _save(self):
@@ -195,6 +246,7 @@ class Telemetry:
                     st["log_pos"] = {"offset": 0}
             if not st["enabled"]:
                 self._clear_queue()        # uit = niets meer versturen, ook niet wat nog klaarstond
+                st["counts"], st["crashes"], st["minutes"], self.counts = {}, {}, 0.0, {}
             self.error = ""
             self.retry_at = 0.0
             self._save()
@@ -210,8 +262,70 @@ class Telemetry:
 
     # ---- tellen (vanuit de server)
     def count(self, key, n=1):
+        if not self.active():
+            return               # uit: niets bijhouden
         with self.lock:
             self.counts[key] = self.counts.get(key, 0) + n
+
+    def crash(self, exc_type, exc, tb, where=""):
+        """Fout in de code (onverwachte uitzondering): meteen opslaan, het proces kan zo stoppen."""
+        try:
+            if getattr(exc_type, "__name__", "") in CRASH_SKIP or not self.active():
+                return
+            sig = crash_sig(exc_type, tb, where)
+            key = "|".join((sig["soort"], sig["waar"], sig["plek"]))
+            with self.lock:
+                cr = self.st.setdefault("crashes", {})
+                if key not in cr and len(cr) >= CRASH_KEEP:
+                    return
+                e = cr.setdefault(key, dict(sig, n=0, versie=str(self.version_fn() or "onbekend")[:40]))
+                e["n"] += 1
+                self._save()
+        except Exception:  # noqa: BLE001
+            pass                 # de statistiek mag nooit zelf voor een fout zorgen
+
+    def _install_hooks(self):
+        """Uitzonderingen die niemand opvangt (hoofdthread en andere threads) meetellen; daarna het oude gedrag."""
+        old_sys, old_thr = sys.excepthook, threading.excepthook
+
+        def sys_hook(t, e, tb):
+            self.crash(t, e, tb, "hoofd")
+            old_sys(t, e, tb)
+
+        def thr_hook(args):
+            name = getattr(args.thread, "name", "") or "thread"
+            self.crash(args.exc_type, args.exc_value, args.exc_traceback, re.sub(r"[^A-Za-z_\-]", "", name)[:20])
+            old_thr(args)
+        sys.excepthook, threading.excepthook = sys_hook, thr_hook
+
+    def _check_last_run(self):
+        """Stopte de vorige keer niet netjes (geen *Afsluiten*)? Dan meetellen; bij een andere versie was het een
+        update (die start de app zelf opnieuw)."""
+        run = self.st.get("run")
+        cur = str(self.version_fn() or "onbekend")
+        if isinstance(run, dict) and run.get("versie") == cur:
+            boot = _boot_time()
+            key = "computer_uit" if boot and run.get("beat") and boot > float(run["beat"]) else "onverwacht_gestopt"
+            self.count(key)
+        self.st["run"] = {"versie": cur, "beat": int(time.time())}
+        self._save()
+
+    def clean_exit(self):
+        """Netjes afgesloten (menu Afsluiten, icoon, Ctrl+C, venster dicht, herstart na een update)."""
+        try:
+            with self.lock:
+                self._keep_counts()
+                self.st["run"] = None
+                self._save()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _keep_counts(self):
+        """Tellers uit het geheugen naar de opgeslagen stand (blijven zo bewaard na een herstart of crash)."""
+        c = self.st.setdefault("counts", {})
+        for k, v in self.counts.items():
+            c[k] = c.get(k, 0) + v
+        self.counts = {}
 
     def session(self, summary):
         """Samenvatting van één volgsessie in de wachtrij (alleen als statistiek en sessies aan staan)."""
@@ -341,18 +455,21 @@ class Telemetry:
     # ---- dagelijks seintje
     def _ping(self):
         with self.lock:
+            self._keep_counts()
             counts = dict(self.st.get("counts") or {})
-            for k, v in self.counts.items():
-                counts[k] = counts.get(k, 0) + v
-            self.counts = {}
+            fouten = {k[5:]: v for k, v in counts.items() if k.startswith("fout_")}
+            counts = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in counts.items()
+                      if not k.startswith("fout_")}
+            crashes = sorted((self.st.get("crashes") or {}).values(), key=lambda e: -e.get("n", 0))[:CRASH_SEND]
             body = {"id": self.st["id"], "versie": self.version_fn() or "onbekend",
                     "os": {"Darwin": "macOS"}.get(platform.system(), platform.system()),
-                    "minuten": int(self.st.get("minutes") or 0), "tellers": counts}
+                    "minuten": int(self.st.get("minutes") or 0), "tellers": counts,
+                    "fouten": fouten, "crashes": crashes}
             try:
                 body.update(self.info_fn() or {})
             except Exception:  # noqa: BLE001
                 pass
-            self.st["minutes"], self.st["counts"] = 0.0, {}
+            self.st["minutes"], self.st["counts"], self.st["crashes"] = 0.0, {}, {}
             self.st["last_ping"] = int(time.time())
             self._enqueue("ping", json.dumps(body).encode())
             self._save()
@@ -451,7 +568,11 @@ class Telemetry:
         with self.lock:
             dt = min(now - self.last_tick, 2 * LOOP)
             self.last_tick = now
+            if isinstance(self.st.get("run"), dict):
+                self.st["run"]["beat"] = int(time.time())   # leeft nog (voor *onverwacht gestopt*)
+            self._keep_counts()
             if not self.active():
+                self._save()
                 return
             self.st["minutes"] = float(self.st.get("minutes") or 0) + dt / 60.0
             busy = False
@@ -500,6 +621,14 @@ class Telemetry:
                 pass
 
     def start(self):
+        if not OFF:
+            self._install_hooks()
+            with self.lock:
+                self._check_last_run()
+            self.count("app_starts")
+            with self.lock:
+                self._keep_counts()
+                self._save()
         if self.first_default:
             self.log("Statistiek staat aan: anonieme cijfers over gebruik en volgen (geen beelden, namen of "
                      "wachtwoorden). Uitzetten: Menu → Instellingen → Statistiek", "systeem")

@@ -1,7 +1,7 @@
 """Test van telemetrie.py (statistiek) zonder internet: een nep-Worker op 127.0.0.1 vangt de verzoeken op.
 Controleert: niets versturen als het uit staat, token nooit naar de UI, dagelijks seintje met token, samenvatting
 per volgsessie, meetlog (anoniem, alleen nieuwe en hele regels, doorschuiven naar volgen.1.csv), wachtrij bij
-geen verbinding, uitzetten wist de wachtrij, 400 = weggooien. Draait in ~1 s; exit 1 bij een fout.
+geen verbinding, uitzetten wist de wachtrij, 400 = weggooien, fouten/crashes/onverwacht gestopt (zonder foutmelding). Draait in ~1 s; exit 1 bij een fout.
 
     python docs/tools/telemetrie_test.py
 """
@@ -185,6 +185,63 @@ raw = open(os.path.join(D2, TM.BUILTIN_FILE)).read()
 bi = TM.load_builtin(D2)
 check("ingebouwd: token niet als platte tekst in de app, wel terug te lezen", "geheim" not in raw and bi["token"] == "geheim")
 check("geen statistiek.json = geen adres", TM.load_builtin(tempfile.mkdtemp()) is None)
+
+# 11. 🧑 stabiliteit: fouten per soort, fouten in de code (zonder de melding), onverwacht gestopt
+import time  # noqa: E402
+BI["token"] = "geheim"
+D3 = tempfile.mkdtemp()
+t3 = TM.Telemetry(D3, lambda: "v3", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+t3._check_last_run()
+check("eerste start: niets onverwachts", not t3.counts and t3.st["run"]["versie"] == "v3")
+t3.count("fout_camera_weg", 2)
+t3.count("fout_volgen")
+try:
+    {}["192.168.1.5 Kansel"]
+except KeyError:
+    t3.crash(*sys.exc_info(), where="http")
+    t3.crash(*sys.exc_info(), where="http")
+try:
+    raise ConnectionResetError("weg")
+except ConnectionResetError:
+    t3.crash(*sys.exc_info(), where="http")
+t3.st["last_ping"] = int(time.time())   # vandaag al een seintje gestuurd
+t3.tick()                      # tellers naar telemetrie.json (blijven bij een crash)
+# app stopt zonder clean_exit (crash) → volgende start telt hem
+t4 = TM.Telemetry(D3, lambda: "v3", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+t4.st["run"]["beat"] = int(time.time())
+t4._check_last_run()
+check("niet netjes gestopt: onverwacht_gestopt", t4.counts.get("onverwacht_gestopt") == 1)
+n = len(GOT)
+t4.st["last_ping"] = 0
+t4.tick()
+pg = [json.loads(g[2]) for g in GOT[n:] if g[0] == "/v1/ping"]
+body = pg[0] if pg else {}
+check("seintje: fouten per soort apart van de tellers", body.get("fouten") == {"camera_weg": 2, "volgen": 1}
+      and body.get("tellers", {}).get("onverwacht_gestopt") == 1 and "fout_volgen" not in body.get("tellers", {}))
+cr = body.get("crashes") or []
+check("crash: soort, plek en aantal; geen foutmelding, verbroken verbinding telt niet",
+      len(cr) == 1 and cr[0]["soort"] == "KeyError" and cr[0]["n"] == 2 and cr[0]["waar"] == "http"
+      and "telemetrie_test.py" in cr[0]["plek"] and cr[0]["versie"] == "v3" and "192.168" not in json.dumps(body)
+      and "Kansel" not in json.dumps(body))
+check("na het seintje: tellers en crashes leeg", not t4.st["counts"] and not t4.st["crashes"])
+t4.clean_exit()
+t5 = TM.Telemetry(D3, lambda: "v3", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+t5._check_last_run()
+check("netjes afgesloten: niets geteld", not t5.counts and not t5.st["counts"])
+t5.st["run"] = {"versie": "v3", "beat": 1}       # sindsdien opnieuw opgestart
+t5._check_last_run()
+check("computer sindsdien opgestart: computer_uit", t5.counts.get("computer_uit") == 1 or TM._boot_time() is None)
+t5.counts = {}
+t5.st["run"] = {"versie": "v2", "beat": int(time.time())}   # andere versie = update
+t5._check_last_run()
+check("andere versie (update): niets geteld", not t5.counts)
+t5.set_cfg({"enabled": False})
+t5.count("fout_mixer")
+try:
+    raise ValueError("x")
+except ValueError:
+    t5.crash(*sys.exc_info())
+check("uit: niets bijgehouden", not t5.counts and not t5.st["crashes"] and not t5.st["counts"])
 
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")
