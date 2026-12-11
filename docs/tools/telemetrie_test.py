@@ -50,15 +50,13 @@ TMP = tempfile.mkdtemp()
 LOG = os.path.join(TMP, "volgen.csv")
 HEAD = "tijd;klok;camera;x;sessie"
 busy = {"v": False}
-tm = TM.Telemetry(TMP, lambda: "v9.9.9", lambda: {"cameras": 2}, lambda: busy["v"],
-                  lambda: ["Kansel", "Zaal"], LOG)
 
 
 def write_log(path, rows, mode="a"):
     new = mode == "w" or not os.path.exists(path)
     with open(path, mode, encoding="utf-8", newline="") as f:
         if new:
-            f.write("﻿" + HEAD + "\n")
+            f.write("\ufeff" + HEAD + "\n")
         for r in rows:
             f.write(r)
 
@@ -67,23 +65,33 @@ def sent_lines(entry):
     return gzip.decompress(entry[2]).decode("utf-8-sig").splitlines()
 
 
-# 1. uit: niets
-tm.session({"sessie": "ab", "gemeten_s": 60})
-tm.tick()
-check("uit: geen wachtrij, niets verstuurd", not tm._queue() and not GOT)
+# 1. zonder ingebouwd adres: niets, ook niet als iemand het aan probeert te zetten
+t0 = TM.Telemetry(tempfile.mkdtemp(), lambda: "v1", lambda: {}, lambda: False, lambda: [], None)
+t0.set_cfg({"enabled": True})
+t0.session({"sessie": "ab", "gemeten_s": 60})
+t0.tick()
+check("zonder adres: niet beschikbaar, niets verstuurd", not t0.public()["available"] and not t0.active() and not GOT)
 
-# 2. instellingen
-for bad in ("ftp://x", "http://voorbeeld.nl", "https://a b"):
+# 2. 🧑 adres + token ingebouwd: standaard aan, alleen aan/uit in te stellen, nooit zichtbaar
+BI = {"url": URL, "token": "geheim"}
+tm = TM.Telemetry(TMP, lambda: "v9.9.9", lambda: {"cameras": 2}, lambda: busy["v"],
+                  lambda: ["Kansel", "Zaal"], LOG, builtin=BI)
+pub = tm.public()
+check("nieuwe installatie: standaard aan", pub["enabled"] and pub["active"] and tm.first_default)
+check("adres en token niet in de UI", "geheim" not in json.dumps(pub) and URL not in json.dumps(pub) and set(pub) == {"type", "enabled", "available", "off_env", "active"})
+for bad in ({"url": "https://ander.nl"}, {"token": "x"}):
     try:
-        tm.set_cfg({"url": bad})
-        check("ongeldig adres geweigerd: " + bad, False)
+        tm.set_cfg(bad)
+        check("adres/token niet in te stellen: " + json.dumps(bad), False)
     except ValueError:
-        check("ongeldig adres geweigerd: " + bad, True)
-pub = tm.set_cfg({"url": URL + "/", "token": "Bearer geheim", "enabled": True})
-check("token niet in de UI, adres zonder /", "geheim" not in json.dumps(pub) and pub["token_set"] and pub["url"] == URL)
-check("token wel opgeslagen (alleen-lezen voor de eigenaar)",
-      json.load(open(os.path.join(TMP, "telemetrie.json")))["token"] == "geheim"
+        check("adres/token niet in te stellen: " + json.dumps(bad), True)
+tm._save()
+saved = open(os.path.join(TMP, "telemetrie.json")).read()
+check("adres en token niet in telemetrie.json (alleen-lezen voor de eigenaar)", "geheim" not in saved and URL not in saved
       and (os.name == "nt" or oct(os.stat(os.path.join(TMP, "telemetrie.json")).st_mode)[-3:] == "600"))
+os.environ["PTZ_STAT_URL"], os.environ["PTZ_STAT_TOKEN"] = "https://statistiek.voorbeeld.nl/", "env-token"
+check("omgevingsvariabelen PTZ_STAT_URL/TOKEN", TM.load_builtin(None) == {"url": "https://statistiek.voorbeeld.nl", "token": "env-token"})
+del os.environ["PTZ_STAT_URL"], os.environ["PTZ_STAT_TOKEN"]
 
 # 3. seintje + meetlog bij de eerste ronde (er wordt niet gevolgd, maar nog geen 2 min stil)
 write_log(LOG, ["1000,5;19:00:00;Kansel;0,500;aa\n", "1001,0;19:00:01;Zaal;0,400;bb\n", "1001,5;19:00:01;Za"])
@@ -144,7 +152,8 @@ tm.flush()
 check("niet bereikbaar: in de wachtrij, fout gemeld", len(tm._queue()) == 1 and tm.error.startswith("niet bereikbaar"))
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-tm.set_cfg({"url": "http://127.0.0.1:%d" % srv.server_address[1]})
+BI["url"] = "http://127.0.0.1:%d" % srv.server_address[1]
+tm.retry_at = 0
 tm.flush()
 check("weer bereikbaar: alsnog verstuurd", not tm._queue() and not tm.error and GOT[-1][0] == "/v1/sessie")
 
@@ -154,7 +163,7 @@ tm.session({"sessie": "ee", "gemeten_s": 30})
 tm.flush()
 check("400: weggegooid", not tm._queue())
 MODE["code"] = 200
-tm.set_cfg({"token": "ander"})
+BI["token"] = "ander"
 tm.session({"sessie": "ff", "gemeten_s": 30})
 tm.flush()
 check("401: blijft staan met melding", len(tm._queue()) == 1 and "token" in tm.error)
@@ -165,35 +174,17 @@ n = len(GOT)
 tm.session({"sessie": "gg", "gemeten_s": 30})
 tm.tick()
 check("uit: wachtrij leeg en niets meer verstuurd", not tm._queue() and len(GOT) == n)
-tm.set_cfg({"token_clear": True})
-check("token wissen", not tm.public()["token_set"])
+tm2 = TM.Telemetry(TMP, lambda: "v1", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+check("zelf uitgezet: blijft uit na een herstart", not tm2.public()["enabled"] and not tm2.first_default)
 
-# 10. 🧑 release met ingebouwd adres + token: standaard aan, token nooit zichtbaar, uitzetten blijft uit
-MODE["code"] = 200
-url2 = "http://127.0.0.1:%d" % srv.server_address[1]
+# 10. 🧑 release: token licht versleuteld in statistiek.json
 D2 = tempfile.mkdtemp()
 with open(os.path.join(D2, TM.BUILTIN_FILE), "w") as f:
-    json.dump({"url": url2, "token": TM.mask("geheim")}, f)
+    json.dump({"url": "https://statistiek.voorbeeld.nl", "token": TM.mask("geheim")}, f)
 raw = open(os.path.join(D2, TM.BUILTIN_FILE)).read()
 bi = TM.load_builtin(D2)
 check("ingebouwd: token niet als platte tekst in de app, wel terug te lezen", "geheim" not in raw and bi["token"] == "geheim")
-check("geen statistiek.json = geen ingebouwd adres", TM.load_builtin(tempfile.mkdtemp()) is None)
-logs = []
-D3 = tempfile.mkdtemp()
-t2 = TM.Telemetry(D3, lambda: "v1", lambda: {}, lambda: False, lambda: [], None, log=lambda m, k: logs.append(m), builtin=bi)
-pub = t2.public()
-check("nieuwe installatie: standaard aan met het ingebouwde adres", pub["enabled"] and pub["active"] and pub["builtin_used"])
-check("ingebouwd token niet in de UI en niet in telemetrie.json",
-      "geheim" not in json.dumps(pub) and not pub["token_set"] and pub["url"] == "")
-n = len(GOT)
-t2.tick()
-check("ingebouwd: seintje met het ingebouwde token", len(GOT) == n + 1 and GOT[-1][1]["authorization"] == "Bearer geheim")
-check("ingebouwd token niet opgeslagen", "geheim" not in open(os.path.join(D3, "telemetrie.json")).read())
-t2.set_cfg({"url": "https://ander.voorbeeld.nl"})
-check("eigen adres zonder eigen token: ingebouwd token gaat daar niet heen", not t2.active())
-t2.set_cfg({"url": "", "enabled": False})
-t3 = TM.Telemetry(D3, lambda: "v1", lambda: {}, lambda: False, lambda: [], None, builtin=bi)
-check("zelf uitgezet: blijft uit na een herstart", not t3.public()["enabled"] and not t3.first_default)
+check("geen statistiek.json = geen adres", TM.load_builtin(tempfile.mkdtemp()) is None)
 
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")

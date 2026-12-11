@@ -387,9 +387,7 @@ def describe_request(path, body, code, resp):
         msg = "Liederen-instellingen gewijzigd"
     elif path == "/api/telemetrie/config":
         on = (resp or {}).get("enabled") if isinstance(resp, dict) else None
-        msg = "Statistiek-instellingen gewijzigd" + ("" if on is None else " (aan)" if on else " (uit)")
-    elif path == "/api/telemetrie/send":
-        msg = "Statistiek: nu versturen"
+        msg = "Statistiek " + ("aangezet" if on else "uitgezet" if on is False else "instellen")
     elif path == "/api/midi/record":
         msg = "Verkenning videomixer " + ("gestart" if body.get("on") else "gestopt")
     elif path == "/api/backup/restore":
@@ -490,8 +488,9 @@ def _telem_cams():
 TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_info, lambda: bool(TRACKERS),
                        _telem_cams, None, broadcast,
                        lambda msg, kind: ACTLOG.add(msg, kind, who="Statistiek"),
-                       # 🧑 losse app uit een release: ingebouwd adres + token, standaard aan (statistiek.json in RES_DIR)
-                       builtin=_telem.load_builtin(RES_DIR) if FROZEN else None)
+                       # 🧑 adres + token nooit in de UI: ingebouwd in een release (statistiek.json in RES_DIR) of
+                       # PTZ_STAT_URL/PTZ_STAT_TOKEN; dan standaard aan, de app kan het alleen uitzetten
+                       builtin=_telem.load_builtin(RES_DIR))
 
 
 # ---------------------------------------------------------------- helpers
@@ -2960,11 +2959,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, **TEL.set_cfg(body)})
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
-        if u.path == "/api/telemetrie/send":
-            try:
-                return self._send(200, {"ok": True, **TEL.send_now()})
-            except ValueError as e:
-                return self._send(400, {"error": str(e)})
+
         if u.path == "/api/midi/fake_press" and _midi.FAKE:   # alleen met PTZ_MIDI_FAKE (tests)
             if "fader" in body:
                 _midi.FAKE.fader(clamp(body.get("fader"), 0, 127))

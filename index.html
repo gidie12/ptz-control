@@ -1809,24 +1809,16 @@
 </dialog>
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
-  <p class="small">Stuurt anonieme cijfers naar je <b>eigen</b> overzichtspagina (een Cloudflare Worker), zodat je per versie ziet of het
-    volgen beter wordt en hoe vaak PTZ Control gebruikt wordt. <span id="stIntro">Er gaat niets weg zolang hier geen adres en token staan.</span></p>
+  <p class="small">PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het volgen per versie beter wordt
+    en hoe vaak de app gebruikt wordt.</p>
   <div class="bsec">
-    <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stOn"> Statistiek versturen</label>
-    <div class="row small">Adres <input type="text" id="stUrl" maxlength="200" placeholder="https://statistiek.jouwdomein.nl" style="flex:1;min-width:220px" autocomplete="off"></div>
-    <div class="row small">Token <input type="password" id="stToken" maxlength="200" autocomplete="new-password" placeholder="(zelfde als INGEST_TOKEN van de Worker)" style="flex:1;min-width:220px">
-      <button class="icon" id="stTokenClear" title="Opgeslagen token wissen" hidden>Wissen</button></div>
-    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="stSess"> Samenvatting per keer volgen (hoe vaak buiten het kader, uit beeld, …)</label>
-    <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stLog"> Volledig meetlog van het volgen (2 minuten na het volgen, ingepakt)</label>
-    <div class="mixstat off" id="stStat"></div>
+    <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stOn"> Anonieme statistiek versturen</label>
+    <div class="small muted" id="stNote" style="margin-top:6px"></div>
   </div>
   <div class="small muted"><b>Wat er gaat:</b> één keer per dag versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en welke functies aan staan;
-    per keer volgen de cijfers en de afstelling; het meetlog (posities en snelheden, de camera's heten <i>Camera 1, 2, 3</i>).
-    <b>Nooit:</b> beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of je IP-adres. Alles met een willekeurig
-    installatie-ID (<span id="stId"></span>). Zonder internet blijft het klaarstaan en gaat het later. De Worker zet je neer met de
-    uitleg in <code>cloudflare/statistiek/README.md</code>.</div>
-  <div class="actions"><button class="icon" id="stSend"><svg class="ic" data-i="upload" aria-hidden="true"><use href="#i-upload"/></svg> Nu versturen</button>
-    <button class="primary" id="stClose">Sluiten</button></div>
+    per keer volgen hoe goed het ging en de afstelling; het meetlog van het volgen (posities en snelheden, de camera's heten <i>Camera 1, 2, 3</i>).
+    <b>Nooit:</b> beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Uitzetten wist ook wat nog klaarstond.</div>
+  <div class="actions"><span></span><button class="primary" id="stClose">Sluiten</button></div>
 </dialog>
 <dialog id="dlgCap">
   <h3><svg class="ic" data-i="flask" aria-hidden="true"><use href="#i-flask"/></svg> Presetaantal testen</h3>
@@ -5861,25 +5853,12 @@ async function statsLoad() {
   try { stats = await (await fetch("/api/telemetrie", { cache: "no-store" })).json(); } catch (e) { stats = null; }
 }
 function statsRender() {
-  if (!stats) { songsStat($("#stStat"), "err", "Deze server kent de statistiek nog niet (herstart PTZ Control)."); return; }
-  $("#stOn").checked = stats.enabled; $("#stSess").checked = stats.sessions; $("#stLog").checked = stats.meetlog;
-  // 🧑 losse app uit een release: ingebouwd adres + token (nooit zichtbaar); eigen invullen mag nog steeds
-  $("#stIntro").textContent = stats.builtin ? "In deze versie staat het standaard aan, met een ingebouwd adres; zet het hier uit als je dat niet wilt."
-    : "Er gaat niets weg zolang hier geen adres en token staan.";
-  $("#stUrl").placeholder = stats.builtin ? "ingebouwd adres (standaard)" : "https://statistiek.jouwdomein.nl";
-  if (document.activeElement !== $("#stUrl")) $("#stUrl").value = stats.url || "";
-  if (document.activeElement !== $("#stToken")) { $("#stToken").value = ""; $("#stToken").placeholder = stats.token_set ? "•••••• (opgeslagen)" : stats.builtin ? "ingebouwd (niet zichtbaar)" : "(zelfde als INGEST_TOKEN van de Worker)"; }
-  $("#stTokenClear").hidden = !stats.token_set;
-  $("#stId").textContent = stats.id + "…";
-  ["#stOn", "#stUrl", "#stToken", "#stTokenClear", "#stSess", "#stLog", "#stSend"].forEach(s => $(s).disabled = viewOnly());
-  $("#stSend").disabled = viewOnly() || !stats.active;
-  const when = stats.last_sent ? new Date(stats.last_sent * 1000).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }) : "nog nooit";
-  const q = stats.queued ? ` · ${stats.queued} klaar om te versturen` : "";
-  if (stats.off_env) songsStat($("#stStat"), "off", "Uitgezet met PTZ_TELEMETRIE=0.");
-  else if (!stats.enabled) songsStat($("#stStat"), "off", "Uit: er wordt niets verstuurd.");
-  else if (!stats.active) songsStat($("#stStat"), "err", "Vul het adres en het token van je Worker in.");
-  else if (stats.error) songsStat($("#stStat"), "err", `Versturen mislukt: ${stats.error}${q} · laatst gelukt: ${when}`);
-  else songsStat($("#stStat"), "ok", `● Aan${stats.builtin_used ? " (ingebouwd adres)" : ""} · laatst verstuurd: ${when}${q}`);
+  if (!stats) { $("#stNote").textContent = "Deze server kent de statistiek nog niet (herstart PTZ Control)."; return; }
+  $("#stOn").checked = !!stats.enabled && !!stats.available && !stats.off_env;
+  $("#stOn").disabled = viewOnly() || !stats.available || stats.off_env;
+  $("#stNote").textContent = stats.off_env ? "Uitgezet op deze computer (PTZ_TELEMETRIE=0)."
+    : !stats.available ? "Niet beschikbaar in deze versie: er wordt niets verstuurd."
+    : stats.enabled ? "Staat aan." : "Staat uit: er wordt niets verstuurd.";
 }
 async function statsSave(part) {
   const j = await post("/api/telemetrie/config", part);
@@ -5888,18 +5867,6 @@ async function statsSave(part) {
 $("#btnStats").onclick = async () => { await statsLoad(); $("#dlgStats").showModal(); statsRender(); };
 $("#stClose").onclick = () => $("#dlgStats").close();
 $("#stOn").onchange = (e) => statsSave({ enabled: e.target.checked });
-$("#stSess").onchange = (e) => statsSave({ sessions: e.target.checked });
-$("#stLog").onchange = (e) => statsSave({ meetlog: e.target.checked });
-$("#stUrl").onchange = (e) => statsSave({ url: e.target.value.trim() });
-$("#stToken").onchange = (e) => { const v = e.target.value.trim(); if (v) statsSave({ token: v }); e.target.value = ""; };
-$("#stTokenClear").onclick = async () => { if (await askConfirm("Opgeslagen token wissen? Daarna wordt er niets meer verstuurd.", { title: "Token wissen", yes: "Wissen", danger: true })) statsSave({ token_clear: true }); };
-$("#stSend").onclick = async () => {
-  $("#stSend").disabled = true;
-  const j = await post("/api/telemetrie/send", {});
-  if (j && j.ok) { stats = j; toast(j.sent ? `${j.sent} verstuurd` : (j.error ? "Versturen mislukt: " + j.error : "Niets te versturen")); }
-  else if (j && !j.need_pin) toast(j?.error || "Versturen mislukt");
-  statsRender();
-};
 $("#songsClose").onclick = () => $("#dlgSongs").close();
 $("#ppOn").onchange = (e) => songsSave({ pp: { enabled: e.target.checked } });
 $("#ppHost").onchange = (e) => songsSave({ pp: { host: e.target.value.trim() } });
@@ -6183,7 +6150,7 @@ const TOUR_STEPS = [
   { target: ["#btnAccess"], menu: "main", title: ic("lock") + " Toegang (pincode)", text: () => `<p>Stel een <b>pincode</b> in: dan kan iedereen op het netwerk meekijken, maar alleen wie de pincode invoert kan de camera's bedienen. Zonder pincode zie je rechtsboven <b>${ic("lock")} Alleen kijken</b> en een gele balk.</p><p>Op deze computer zelf is nooit een pincode nodig. Hier kun je ook een apparaat vergrendelen of alle apparaten uitloggen.</p>` },
   { target: ["#btnBackup"], menu: "main", title: ic("save") + " Back-up", text: () => `<p>Download een back-upbestand met alle instellingen en foto's van deze workspace (of van <i>alle workspaces</i>), of zet er een terug.</p>
       <p>Je kunt ook de <b>presetposities en beeldinstellingen uit de camera's lezen</b> en later terugzetten, bijvoorbeeld na een fabrieksreset.</p><p>Daarnaast maakt PTZ Control <b>elke dag en vóór elke update zelf een back-up</b> (de laatste 10). Die vind je onderaan in dit venster en kun je terugzetten.</p>` },
-  { target: ["#btnStats"], menu: "main", title: ic("chart") + " Statistiek", text: () => `<p>Wil je zien of het volgen per versie beter wordt? Zet dan je eigen overzichtspagina neer (een gratis Cloudflare Worker) en vul hier het adres en token in.</p><p>PTZ Control stuurt dan anoniem een dagelijks seintje, een samenvatting per keer volgen en het meetlog. Nooit beelden, gezichten, namen of wachtwoorden. Standaard staat het uit.</p>` },
+  { target: ["#btnStats"], menu: "main", title: ic("chart") + " Statistiek", text: () => `<p>PTZ Control stuurt anonieme cijfers: hoe vaak de app gebruikt wordt en hoe goed het volgen gaat, zodat zichtbaar wordt of het per versie beter wordt.</p><p>Nooit beelden, gezichten, namen of wachtwoorden. Wil je dat niet, zet het hier dan uit.</p>` },
   { target: ["#btnCap"], menu: "main", title: ic("flask") + " Presetaantal testen", text: () => `<p>Test hoeveel presets elke camera echt kan bewaren. Bestaande presets blijven daarbij behouden. De camera's bewegen tijdens de test.</p>` },
   { target: ["#btnTheme"], menu: "main", title: ic("sun") + " Licht en donker", text: () => `<p>Onder <b>Weergave</b>: tik om te wisselen tussen licht en donker. De knop toont het huidige thema. Dit geldt alleen voor dit apparaat.</p>` },
   { target: ["#btnLabels"], menu: "main", title: ic("eye") + " Labels op de tegels", text: () => `<p>De laatst gekozen preset krijgt een indigo rand, na bijsturen een indigo stippelrand. Met <b>Labels</b> (Instellingen ▸ Weergave) zet je daar per apparaat ook de tekst <b>GESELECTEERD</b> en <b>AANGEPAST</b> bij (en in de kolomkop de naam van de preset). Standaard uit; <b>LIVE</b> staat er altijd.</p>` },

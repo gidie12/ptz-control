@@ -7,8 +7,8 @@ Je eigen overzichtspagina met:
   was, de afwijking, richtingwissels en persoonswissels;
 - de volledige **meetlogs** van het volgen (om te downloaden en naar Claude te sturen voor een analyse).
 
-PTZ Control stuurt dit als je het onder **Menu → Instellingen → Statistiek** aanzet en daar het adres en het token
-invult, of vanzelf in een release met een ingebouwd adres (stap 8). Er gaan nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of IP-adressen mee.
+PTZ Control stuurt dit vanzelf zodra het adres en token in de release zijn ingebouwd (stap 8). In de app is alleen
+*uitzetten* mogelijk (Menu → Instellingen → Statistiek); adres en token zijn daar niet te zien. Er gaan nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of IP-adressen mee.
 
 ![Overzichtspagina](../../docs/screenshots/statistiek-overzicht.png)
 
@@ -54,15 +54,14 @@ computer. Alle opdrachten in deze map (`cloudflare/statistiek`).
    Je krijgt een adres als `https://ptz-statistiek.<jouw-naam>.workers.dev`. Dat werkt meteen.
 6. **Eigen adres (optioneel)**: Cloudflare-dashboard → *Workers & Pages* → `ptz-statistiek` → *Settings* →
    *Domains & Routes* → *Add* → *Custom domain*, bijv. `statistiek.jouwdomein.nl`.
-7. **In PTZ Control**: Menu → Instellingen → **Statistiek**: vink *Statistiek versturen* aan, vul het adres (stap 5
-   of 6) en het `INGEST_TOKEN` in en klik **Nu versturen**. Op de overzichtspagina (log in met een willekeurige
-   gebruikersnaam en het `VIEW_PASSWORD`) staat de installatie er dan direct bij.
-
+7. **Proberen vanuit de broncode**: start PTZ Control met de omgevingsvariabelen `PTZ_STAT_URL` (het adres uit stap 5
+   of 6) en `PTZ_STAT_TOKEN` (het `INGEST_TOKEN`). Op de overzichtspagina (log in met een willekeurige gebruikersnaam en
+   het `VIEW_PASSWORD`) staat de installatie er dan binnen een minuut bij.
 8. **Standaard aan in de losse app** (releases): zet in GitHub bij de repo onder *Settings → Secrets and variables →
    Actions* twee *repository secrets*: `PTZ_STAT_URL` (het adres uit stap 5 of 6) en `PTZ_STAT_TOKEN` (het
    `INGEST_TOKEN`). De bouw-workflow bakt ze dan in de app (`statistiek.json`, token licht versleuteld). Elke nieuwe
    installatie van die release stuurt daarna vanzelf statistiek, zonder dat iemand iets hoeft in te vullen; uitzetten
-   kan onder Instellingen → Statistiek. Zonder secrets blijft het in de app uit tot iemand het zelf invult.
+   kan onder Instellingen → Statistiek. Zonder secrets stuurt de app niets.
 
    Let op: het token zit in de app en iedereen die de app uit elkaar haalt kan het vinden. Het geeft alleen recht om
    statistiek te **sturen** (niet om iets te lezen); het ergste wat iemand ermee kan is nepcijfers sturen. Dan maak je een
@@ -98,7 +97,7 @@ Alles heeft een willekeurig installatie-ID dat PTZ Control één keer zelf verzi
 - Test zonder Cloudflare (D1 nagebootst met `node:sqlite`, Node 22.5+): `node test/test.mjs`. Zit ook in
   `docs/tools/controle.sh`.
 - Lokaal proberen: maak `.dev.vars` met `INGEST_TOKEN=…` en `VIEW_PASSWORD=…`,
-  `npx wrangler d1 execute ptz-statistiek --local --file=schema.sql` en `npx wrangler dev`. Vul in PTZ Control dan
-  `http://127.0.0.1:8787` in (http mag alleen voor deze computer).
+  `npx wrangler d1 execute ptz-statistiek --local --file=schema.sql` en `npx wrangler dev`. Start PTZ Control dan met
+  `PTZ_STAT_URL=http://127.0.0.1:8787` en `PTZ_STAT_TOKEN=…` (http mag alleen voor deze computer).
 - Opruimen: oude meetlogs kun je in het dashboard onder *R2* verwijderen, of met een *lifecycle rule* op de bucket
   automatisch na bijv. 180 dagen.

@@ -214,13 +214,13 @@ Geef elk apparaat onderin het venster een **naam** (bijv. *iPad regie*); die kom
 <img src="docs/screenshots/activiteitenlog.png" width="720" alt="Activiteitenlog">
 
 ## Statistiek
-Wil je zien of het volgen per versie **beter wordt**, en hoe vaak PTZ Control gebruikt wordt? Zet dan je eigen overzichtspagina neer: een gratis Cloudflare Worker, met het stappenplan in [`cloudflare/statistiek/README.md`](cloudflare/statistiek/README.md). Vul daarna onder **Menu → Instellingen → Statistiek** het adres en het token in en vink *Statistiek versturen* aan.
+PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het volgen per versie **beter wordt** en hoe vaak de app gebruikt wordt. In de losse app staat dit standaard **aan**; uitzetten kan onder **Menu → Instellingen → Statistiek** (dan blijft het uit, ook na een herstart). Het adres en het token zitten in de app en zijn nergens te zien of te wijzigen.
 
 - **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoeveel presets er opgeroepen zijn en welke functies aan staan.
 - **Per keer volgen** (per camera, na minstens 10 s): hoe vaak de persoon buiten het kader of (bijna) uit beeld was, de gemiddelde afwijking, richtingwissels per minuut, persoonswissels, beelden per seconde, de gemeten draaisnelheid per stap en vertraging, en de afstelling. Dezelfde maten als de simulatie `volg_test.py`, maar dan in de kerk gemeten.
-- **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst). Download het op de overzichtspagina en stuur het naar Claude voor een analyse.
+- **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst).
 
-Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of je IP-adres. In de **losse app uit een release** staat het standaard **aan**, met een ingebouwd adres en token (niet zichtbaar in de app); je kunt het daar altijd uitzetten, en dat blijft dan uit. Een eerste start zet een regel in het activiteitenlog dat het aan staat. Vanuit de broncode (git) staat het standaard **uit** en gaat er zonder adres en token niets weg. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uitzetten voor de hele computer: omgevingsvariabele `PTZ_TELEMETRIE=0`.
+Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uit de broncode gaat er niets weg, tenzij `PTZ_STAT_URL` en `PTZ_STAT_TOKEN` gezet zijn; `PTZ_TELEMETRIE=0` zet het op een computer helemaal uit. De cijfers komen op een eigen overzichtspagina (Cloudflare Worker); hoe je die neerzet staat in [`cloudflare/statistiek/README.md`](cloudflare/statistiek/README.md).
 
 <img src="docs/screenshots/statistiek.png" width="520" alt="Statistiek instellen">
 

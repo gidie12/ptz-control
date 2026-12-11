@@ -1,9 +1,10 @@
 """🧑 Statistiek: anonieme gebruikscijfers en volgdata naar je **eigen** Cloudflare Worker (map `telemetrie/`).
 
-Staat standaard uit en stuurt niets zolang er geen adres en token zijn ingevuld (Instellingen ▸ Statistiek).
-🧑 Uitzondering (op verzoek, 11 dec 2026): de **losse app** uit een release heeft een ingebouwd adres en token
-(`statistiek.json`, door de bouw-workflow gemaakt uit de GitHub-secrets `PTZ_STAT_URL` / `PTZ_STAT_TOKEN`) en staat
-dan bij een nieuwe installatie standaard **aan**. Het ingebouwde token komt nooit in de UI; uitzetten kan altijd.
+🧑 Adres en token zijn **nooit** in te zien of in te vullen in de app (op verzoek, 11 dec 2026): de losse app uit een
+release heeft ze ingebouwd (`statistiek.json`, door de bouw-workflow gemaakt uit de GitHub-secrets `PTZ_STAT_URL` /
+`PTZ_STAT_TOKEN`), anders de omgevingsvariabelen `PTZ_STAT_URL` / `PTZ_STAT_TOKEN` (broncode, tests). Is er een adres,
+dan staat de statistiek bij een nieuwe installatie standaard **aan**; de enige keuze in de app is uitzetten
+(Instellingen ▸ Statistiek). Zonder adres doet dit niets.
 Wat er gaat (alles met een willekeurig installatie-ID, nooit namen, IP-adressen van camera's, wachtwoorden,
 presetnamen, beelden of gezichten):
 
@@ -59,7 +60,16 @@ def mask(token):
 
 
 def load_builtin(res_dir):
-    """Ingebouwd adres + token van een release (statistiek.json naast index.html in de app), of None."""
+    """Adres + token: omgevingsvariabelen PTZ_STAT_URL/PTZ_STAT_TOKEN, anders ingebouwd in een release
+    (statistiek.json naast index.html in de app), of None."""
+    eu, et = os.environ.get("PTZ_STAT_URL", "").strip(), os.environ.get("PTZ_STAT_TOKEN", "").strip()
+    if eu and et:
+        try:
+            return {"url": norm_url(eu), "token": et}
+        except ValueError:
+            return None
+    if not res_dir:
+        return None
     try:
         with open(os.path.join(res_dir, BUILTIN_FILE), encoding="utf-8") as f:
             d = json.load(f)
@@ -124,16 +134,14 @@ class Telemetry:
             st = {}
         if not isinstance(st, dict):
             st = {}
-        if not st and self.builtin and not OFF:
-            # nieuwe installatie van een release: standaard aan, met het ingebouwde adres en token
-            st = {"enabled": True, "log_pos": {"offset": 0}}
+        for k in ("url", "token", "sessions", "meetlog"):
+            st.pop(k, None)              # oude instellingen (adres/token waren eerst in te vullen): weg
+        if "enabled" not in st and self.builtin and not OFF:
+            # nieuwe installatie met een adres: standaard aan
+            st.update({"enabled": True, "log_pos": {"offset": 0}})
             self.first_default = True
         st.setdefault("id", uuid.uuid4().hex)       # willekeurig, één keer verzonnen
         st.setdefault("enabled", False)
-        st.setdefault("url", "")
-        st.setdefault("token", "")
-        st.setdefault("sessions", True)
-        st.setdefault("meetlog", True)
         st.setdefault("minutes", 0.0)
         st.setdefault("counts", {})
         st.setdefault("last_ping", 0)
@@ -157,14 +165,10 @@ class Telemetry:
 
     # ---- instellingen
     def _url(self):
-        return self.st.get("url") or (self.builtin or {}).get("url") or ""
+        return (self.builtin or {}).get("url") or ""
 
     def _token(self):
-        """Eigen token gaat voor; anders het ingebouwde van de release (alleen als ook het ingebouwde adres geldt)."""
-        if self.st.get("token"):
-            return self.st["token"]
-        b = self.builtin or {}
-        return b.get("token", "") if not self.st.get("url") or self.st.get("url") == b.get("url") else ""
+        return (self.builtin or {}).get("token") or ""
 
     def active(self):
         return not OFF and bool(self.st.get("enabled") and self._url() and self._token())
@@ -172,33 +176,18 @@ class Telemetry:
     def public(self):
         """Voor de UI (ook meekijkers): zonder het token."""
         with self.lock:
-            return {"type": "telemetrie", "enabled": bool(self.st["enabled"]), "url": self.st["url"],
-                    "token_set": bool(self.st["token"]), "builtin": bool(self.builtin),
-                    "builtin_used": bool(self.builtin) and not self.st["token"] and not self.st["url"],
-                    "sessions": bool(self.st["sessions"]),
-                    "meetlog": bool(self.st["meetlog"]), "id": self.st["id"][:8], "off_env": OFF,
-                    "active": self.active(), "queued": len(self._queue()), "error": self.error,
-                    "last_sent": self.st.get("last_sent"), "sent": dict(self.st["sent"])}
+            # 🧑 geen adres of token naar de UI: alleen of het aan staat en of het kan
+            return {"type": "telemetrie", "enabled": bool(self.st["enabled"]), "available": bool(self.builtin),
+                    "off_env": OFF, "active": self.active()}
 
     def set_cfg(self, body):
-        """Vanuit POST /api/telemetrie/config. Token alleen bij een nieuwe waarde of token_clear (zoals liederen)."""
+        """Vanuit POST /api/telemetrie/config: alleen aan/uit (`enabled`)."""
+        if "enabled" not in body:
+            raise ValueError("Alleen aan/uit is in te stellen")
         with self.lock:
             st = self.st
-            if "url" in body:
-                st["url"] = norm_url(body.get("url"))
-            tok = str(body.get("token") or "").strip()
-            if tok.lower().startswith("bearer "):
-                tok = tok[7:].strip()
-            if tok:
-                if len(tok) > 200 or not re.match(r"^[\x21-\x7e]+$", tok):
-                    raise ValueError("Ongeldig token")
-                st["token"] = tok
-            elif body.get("token_clear"):
-                st["token"] = ""
             was = st["enabled"]
-            for k in ("enabled", "sessions", "meetlog"):
-                if k in body:
-                    st[k] = bool(body.get(k))
+            st["enabled"] = bool(body.get("enabled"))
             if st["enabled"] and not was:
                 # vanaf nu (en wat er al in het meetlog stond) versturen; meteen een seintje
                 st["last_ping"] = 0
@@ -226,7 +215,7 @@ class Telemetry:
 
     def session(self, summary):
         """Samenvatting van één volgsessie in de wachtrij (alleen als statistiek en sessies aan staan)."""
-        if not summary or not self.active() or not self.st.get("sessions"):
+        if not summary or not self.active():
             return
         body = dict(summary)
         body.update({"id": self.st["id"], "versie": self.version_fn() or "onbekend"})
@@ -475,7 +464,7 @@ class Telemetry:
                 self.count("volg_minuten", dt / 60.0)
             if time.time() - (self.st.get("last_ping") or 0) >= PING_EVERY:
                 self._ping()
-            if self.st.get("meetlog") and not busy and now - self.idle_since >= IDLE_BEFORE_LOG:
+            if not busy and now - self.idle_since >= IDLE_BEFORE_LOG:
                 try:
                     self._cut_meetlog()
                 except Exception as e:  # noqa: BLE001
@@ -485,7 +474,7 @@ class Telemetry:
             self.flush()
 
     def send_now(self):
-        """Knop *Nu versturen*: seintje + meetlog (als er niet gevolgd wordt) + wachtrij."""
+        """Seintje + meetlog (als er niet gevolgd wordt) + wachtrij meteen versturen (tests; niet in de UI)."""
         if not self.active():
             raise ValueError("Statistiek staat uit of het adres/token ontbreekt")
         with self.lock:
@@ -495,7 +484,7 @@ class Telemetry:
                 busy = bool(self.busy_fn())
             except Exception:  # noqa: BLE001
                 pass
-            if self.st.get("meetlog") and not busy:
+            if not busy:
                 self._cut_meetlog()
         self.retry_at = 0.0
         n = self.flush()
@@ -513,7 +502,7 @@ class Telemetry:
     def start(self):
         if self.first_default:
             self.log("Statistiek staat aan: anonieme cijfers over gebruik en volgen (geen beelden, namen of "
-                     "wachtwoorden). Uitzetten: Instellingen → Statistiek", "systeem")
+                     "wachtwoorden). Uitzetten: Menu → Instellingen → Statistiek", "systeem")
             self._save()
         if not OFF:
             threading.Thread(target=self._loop, daemon=True, name="telemetrie").start()
