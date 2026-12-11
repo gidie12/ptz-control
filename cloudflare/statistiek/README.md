@@ -64,7 +64,8 @@ computer. Alle opdrachten in deze map (`cloudflare/statistiek`).
    kan onder Instellingen → Statistiek. Zonder secrets stuurt de app niets.
 
    Let op: het token zit in de app en iedereen die de app uit elkaar haalt kan het vinden. Het geeft alleen recht om
-   statistiek te **sturen** (niet om iets te lezen); het ergste wat iemand ermee kan is nepcijfers sturen. Dan maak je een
+   statistiek te **sturen** (niet om iets te lezen); het ergste wat iemand ermee kan is nepcijfers sturen, en dat
+   beperken de dagelijkse grenzen hieronder. Dan maak je een
    nieuw token (`wrangler secret put INGEST_TOKEN` + het secret in GitHub) en breng je een nieuwe release uit.
 
 **Extra beveiliging (optioneel):** zet in het dashboard *Zero Trust → Access* een applicatie op je eigen adres met
@@ -79,6 +80,29 @@ alleen jouw e-mailadres, en sluit het pad `/v1/` uit (daar komt PTZ Control binn
 | Meetlog van het volgen (`volgen.csv`, ingepakt; cameranaam → *Camera n*) | 2 minuten nadat er niet meer gevolgd wordt | R2 `ptz-meetlogs`, lijst in D1 `meetlogs` |
 
 Alles heeft een willekeurig installatie-ID dat PTZ Control één keer zelf verzint. De Worker slaat geen IP-adressen op.
+
+## Grenzen per installatie (tegen misbruik van het token)
+
+Het token zit in de app, dus iemand zou er nepcijfers mee kunnen sturen. Daarom weigert de Worker (HTTP 429) wat
+boven een ruime dagelijkse grens uitkomt; normaal gebruik blijft daar ver onder.
+
+| Per installatie per dag | Grens | Normaal |
+|---|---|---|
+| Seintjes | 5 | 1 |
+| Volgsessies | 50 | ~20 op een drukke zondag |
+| Meetlogs | 50 bestanden, 200 MB | 1–3, 2–3 MB |
+| Nieuwe installaties (in totaal) | 5 | 0–1 |
+
+Aanpassen zonder de code te wijzigen: zet in `wrangler.toml` bijvoorbeeld
+
+```toml
+[vars]
+LIMIT_SESSIE = "100"      # ook: LIMIT_PING, LIMIT_MEETLOG, LIMIT_MEETLOG_MB, LIMIT_NIEUW
+```
+
+en draai `npx wrangler deploy`. Weigert de Worker iets, dan bewaart PTZ Control het en probeert het later opnieuw;
+op de overzichtspagina staat hoeveel verzoeken er de laatste 7 dagen geweigerd zijn. Gebeurt dat vaak zonder dat jij
+iets bijzonders deed, maak dan een nieuw token.
 
 ## Adressen
 

@@ -38,3 +38,19 @@ CREATE TABLE IF NOT EXISTS meetlogs (
   van REAL, tot REAL           -- eerste/laatste tijd in het bestand (Unix-tijd)
 );
 CREATE INDEX IF NOT EXISTS meetlogs_ontvangen ON meetlogs(ontvangen);
+
+-- grenzen per installatie per dag (tegen misbruik van het token), zie README
+CREATE TABLE IF NOT EXISTS quota (
+  id TEXT NOT NULL,            -- installatie-ID, of '*' voor geweigerde verzoeken
+  dag TEXT NOT NULL,
+  soort TEXT NOT NULL,         -- ping | sessie | meetlog | geweigerd
+  n INTEGER DEFAULT 0,
+  bytes INTEGER DEFAULT 0,
+  PRIMARY KEY (id, dag, soort)
+);
+-- wanneer een installatie voor het eerst iets stuurde (max. nieuwe installaties per dag)
+CREATE TABLE IF NOT EXISTS installaties (
+  id TEXT PRIMARY KEY,
+  eerst TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS installaties_eerst ON installaties(eerst);

@@ -3,6 +3,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
+import { randomBytes } from "node:crypto";
+const require_random = (n) => randomBytes(n);
 import worker from "../src/index.js";
 
 const db = new DatabaseSync(":memory:");
@@ -18,6 +20,7 @@ const D1 = {
       bind(...a) { args = order.length ? order.map((i) => b(a[i])) : a.map(b); return this; },
       async run() { st.run(...args); return { success: true }; },
       async all() { return { results: st.all(...args) }; },
+      async first() { return st.get(...args) ?? null; },
     };
   },
 };
@@ -66,5 +69,29 @@ ok(csv.split("\n").length === 4 && csv.includes("v1.0.57") && csv.includes('"{""
 const page = await (await req("/", view)).text();
 ok(page.includes("PTZ Control · statistiek"), "overzichtspagina");
 ok((await worker.fetch(new Request("https://x.test/v1/ping", { method: "POST", body: "{}" }), { ...env, INGEST_TOKEN: "" })).status === 503, "zonder INGEST_TOKEN → 503");
+// grenzen per installatie per dag (kleine grenzen via variabelen)
+const env2 = { ...env, LIMIT_SESSIE: "3", LIMIT_PING: "2", LIMIT_NIEUW: "2", LIMIT_MEETLOG_MB: "1" };
+const req2 = (path, body, extra = {}) => worker.fetch(new Request("https://x.test" + path, { method: "POST",
+  headers: { Authorization: "Bearer geheim-123", "Content-Type": "application/json", ...extra }, body }), env2);
+const ID2 = "11111111111111111111111111111111", ID3 = "22222222222222222222222222222222", ID4 = "33333333333333333333333333333333";
+const codes = [];
+for (let i = 0; i < 4; i++) codes.push((await req2("/v1/sessie", JSON.stringify({ id: ID2, sessie: "c" + i, gemeten_s: 60 }))).status);
+ok(codes.join() === "200,200,200,429", "max. sessies per dag: " + codes.join());
+const pc = [];
+for (let i = 0; i < 3; i++) pc.push((await req2("/v1/ping", JSON.stringify({ id: ID2 }))).status);
+ok(pc.join() === "200,200,429", "max. seintjes per dag: " + pc.join());
+// nieuwe installaties: ID (eerste test) en ID2 zijn vandaag al nieuw -> grens 2 bereikt
+const nw = await req2("/v1/ping", JSON.stringify({ id: ID3 }));
+ok(nw.status === 429 && (await nw.json()).error.includes("nieuwe installaties"), "max. nieuwe installaties per dag");
+ok((await req2("/v1/meetlog", gzipSync("tijd\n1\n"), { "X-PTZ-Id": ID, "Content-Type": "application/gzip" })).status === 200, "bekende installatie mag nog (nieuwe-installatiegrens telt niet)");
+const big = gzipSync(Buffer.alloc(3 * 1024 * 1024, 65));   // klein ingepakt; grens telt de ingepakte bytes
+const ml1 = await req2("/v1/meetlog", big, { "X-PTZ-Id": ID, "Content-Type": "application/gzip" });
+const rnd = gzipSync(require_random(1200 * 1024));
+const ml2 = await req2("/v1/meetlog", rnd, { "X-PTZ-Id": ID, "Content-Type": "application/gzip" });
+ok(ml1.status === 200 && ml2.status === 429, "max. MB meetlog per dag: " + ml1.status + "," + ml2.status);
+const o2 = await (await req("/api/overzicht", view)).json();
+ok(o2.geweigerd7 === 4, "geweigerde verzoeken geteld: " + o2.geweigerd7);
+ok(!db.prepare("SELECT * FROM installaties WHERE id = ?").get(ID3), "geweigerde nieuwe installatie niet opgeslagen");
+
 console.log(fails ? `\n${fails} FOUT(EN)` : "\nALLES OK");
 process.exit(fails ? 1 : 0);

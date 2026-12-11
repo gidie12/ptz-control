@@ -6,6 +6,41 @@ const MAX_JSON = 64 * 1024;
 const MAX_LOG = 50 * 1024 * 1024;
 const ID_RE = /^[0-9a-f]{32}$/;
 
+// Grenzen per installatie per dag (tegen misbruik van het token; normaal gebruik blijft er ver onder).
+// Aan te passen met variabelen in wrangler.toml ([vars]) zonder de code te wijzigen.
+const LIMITS = { ping: 5, sessie: 50, meetlog: 50, meetlog_mb: 200, nieuw: 5 };
+function limit(env, k) {
+  const v = Number(env["LIMIT_" + k.toUpperCase()]);
+  return Number.isFinite(v) && v > 0 ? v : LIMITS[k];
+}
+const today = () => new Date().toISOString().slice(0, 10);
+
+// Mag deze installatie vandaag nog iets van deze soort sturen? Zo ja: meteen meetellen. Anders null + reden.
+async function allow(env, id, soort, bytes = 0) {
+  const dag = today();
+  const known = await env.DB.prepare("SELECT 1 AS x FROM installaties WHERE id = ?1").bind(id).first();
+  if (!known) {
+    const nieuw = await env.DB.prepare("SELECT COUNT(*) AS n FROM installaties WHERE eerst = ?1").bind(dag).first();
+    if ((nieuw ? nieuw.n : 0) >= limit(env, "nieuw")) return "te veel nieuwe installaties vandaag";
+  }
+  const q = await env.DB.prepare("SELECT n, bytes FROM quota WHERE id = ?1 AND dag = ?2 AND soort = ?3").bind(id, dag, soort).first();
+  const n = q ? q.n : 0, b = q ? q.bytes : 0;
+  if (n + 1 > limit(env, soort)) return "dagelijkse grens bereikt (" + soort + ")";
+  if (soort === "meetlog" && b + bytes > limit(env, "meetlog_mb") * 1024 * 1024) return "dagelijkse grens bereikt (meetlog, MB)";
+  if (!known) await env.DB.prepare("INSERT OR IGNORE INTO installaties (id, eerst) VALUES (?1, ?2)").bind(id, dag).run();
+  await env.DB.prepare(
+    `INSERT INTO quota (id, dag, soort, n, bytes) VALUES (?1, ?2, ?3, 1, ?4)
+     ON CONFLICT(id, dag, soort) DO UPDATE SET n = n + 1, bytes = bytes + ?4`).bind(id, dag, soort, bytes).run();
+  return null;
+}
+
+async function refuse(env, why) {
+  await env.DB.prepare(
+    `INSERT INTO quota (id, dag, soort, n, bytes) VALUES ('*', ?1, 'geweigerd', 1, 0)
+     ON CONFLICT(id, dag, soort) DO UPDATE SET n = n + 1`).bind(today()).run();
+  return json({ error: why }, 429);
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -83,7 +118,9 @@ function str(v, max = 40) { return v === undefined || v === null ? null : String
 async function ping(request, env) {
   let b;
   try { b = await readJson(request); } catch (e) { if (e instanceof Bad) return json({ error: e.message }, 400); throw e; }
-  const dag = new Date().toISOString().slice(0, 10);
+  const no = await allow(env, b.id, "ping");
+  if (no) return refuse(env, no);
+  const dag = today();
   const t = b.tellers || {};
   await env.DB.prepare(
     `INSERT INTO pings (id, dag, versie, os, soort, minuten, volg_minuten, presets, cameras, data)
@@ -102,6 +139,8 @@ async function sessie(request, env) {
   try { b = await readJson(request); } catch (e) { if (e instanceof Bad) return json({ error: e.message }, 400); throw e; }
   const sid = String(b.sessie || "").replace(/[^0-9a-f]/g, "").slice(0, 16);
   if (!sid) return json({ error: "sessie ontbreekt" }, 400);
+  const no = await allow(env, b.id, "sessie");
+  if (no) return refuse(env, no);
   await env.DB.prepare(
     `INSERT OR REPLACE INTO sessies (sid, id, sessie, start, versie, camera, gemeten_s, buiten_pct, kwijt_pct,
        afwijking, omk_min, wissels, fps, beeldhoek, gain, vertraging, oefenstand, data)
@@ -123,6 +162,8 @@ async function meetlog(request, env) {
   if (buf.byteLength > MAX_LOG) return json({ error: "te groot" }, 413);
   const u8 = new Uint8Array(buf);
   if (u8.length < 2 || u8[0] !== 0x1f || u8[1] !== 0x8b) return json({ error: "geen gzip" }, 400);
+  const no = await allow(env, id, "meetlog", buf.byteLength);
+  if (no) return refuse(env, no);
   const now = new Date();
   const rand = crypto.getRandomValues(new Uint8Array(4)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
   const key = `meetlog/${id.slice(0, 8)}/${now.toISOString().slice(0, 10)}/${now.getTime()}-${rand}.csv.gz`;
@@ -180,7 +221,8 @@ async function overzicht(env) {
     `SELECT sid, start, versie, camera, gemeten_s, buiten_pct, kwijt_pct, afwijking, omk_min, wissels, fps, beeldhoek,
             gain, vertraging, oefenstand FROM sessies ORDER BY start DESC LIMIT 100`);
   const logs = await all(env, "SELECT key, ontvangen, versie, bytes, regels, van, tot FROM meetlogs ORDER BY ontvangen DESC LIMIT 100");
-  return { nu: now, actief7: act7 ? act7.n : 0, actief30: act30 ? act30.n : 0, totaal: tot ? tot.n : 0,
+  const [ref] = await all(env, "SELECT COALESCE(SUM(n), 0) AS n FROM quota WHERE id = '*' AND soort = 'geweigerd' AND dag >= ?1", dag(7 * 86400));
+  return { nu: now, geweigerd7: ref ? ref.n : 0, actief7: act7 ? act7.n : 0, actief30: act30 ? act30.n : 0, totaal: tot ? tot.n : 0,
     weken, versies, perVersie, perWeek, perCamera, sessies, logs };
 }
 
@@ -278,6 +320,7 @@ async function load() {
     '<div class="card kpi"><div class="v">' + d.actief30 + '</div><div class="l">actief (30 dagen) · ' + d.totaal + ' ooit</div></div>' +
     '<div class="card kpi"><div class="v">' + nl(lastWeek.uren || 0) + '</div><div class="l">uur gebruikt deze week</div></div>' +
     '<div class="card kpi"><div class="v">' + nl(lastWeek.volg_uren || 0) + '</div><div class="l">uur gevolgd deze week</div></div></div>';
+  if (d.geweigerd7) h += '<div class="card"><p class="note" style="margin:0"><span class="tag">let op</span> ' + d.geweigerd7 + ' verzoeken geweigerd in de laatste 7 dagen (boven de dagelijkse grens). Gebeurt dat vaak, maak dan een nieuw token.</p></div>';
   h += '<div class="card"><h2>Wordt volgen beter? Per versie</h2><p class="note">Lager is beter. Gewogen naar gevolgde tijd; de oefenstand telt niet mee.' + trend(d.perVersie, "buiten") + '</p>' +
     lines(d.perVersie, [{k: "buiten", l: "buiten het kader", c: "#4f46e5"}, {k: "kwijt", l: "(bijna) uit beeld", c: "#dc2626"}], 1100) + vtab(d.perVersie, "Versie") + '</div>';
   h += '<div class="grid2"><div class="card"><h2>Volgen per week</h2>' + lines(d.perWeek, [{k: "buiten", l: "buiten het kader", c: "#4f46e5"}, {k: "kwijt", l: "uit beeld", c: "#dc2626"}]) + '</div>' +

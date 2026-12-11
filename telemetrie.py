@@ -311,7 +311,7 @@ class Telemetry:
                     self.st["last_sent"] = int(time.time())
             except urllib.error.HTTPError as e:
                 msg = {401: "token klopt niet", 403: "token klopt niet", 404: "adres klopt niet (404)",
-                       413: "bestand te groot"}.get(e.code, f"HTTP {e.code}")
+                       413: "bestand te groot", 429: "dagelijkse grens bereikt, morgen weer"}.get(e.code, f"HTTP {e.code}")
                 if e.code in (400, 413):      # wordt nooit geaccepteerd: weggooien, anders blokkeert hij alles
                     try:
                         os.remove(p)
