@@ -213,6 +213,19 @@ Geef elk apparaat onderin het venster een **naam** (bijv. *iPad regie*); die kom
 
 <img src="docs/screenshots/activiteitenlog.png" width="720" alt="Activiteitenlog">
 
+## Statistiek
+Wil je zien of het volgen per versie **beter wordt**, en hoe vaak PTZ Control gebruikt wordt? Zet dan je eigen overzichtspagina neer: een gratis Cloudflare Worker, met het stappenplan in [`cloudflare/statistiek/README.md`](cloudflare/statistiek/README.md). Vul daarna onder **Menu → Instellingen → Statistiek** het adres en het token in en vink *Statistiek versturen* aan.
+
+- **Eén keer per dag**: versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en volgde, hoeveel presets er opgeroepen zijn en welke functies aan staan.
+- **Per keer volgen** (per camera, na minstens 10 s): hoe vaak de persoon buiten het kader of (bijna) uit beeld was, de gemiddelde afwijking, richtingwissels per minuut, persoonswissels, beelden per seconde, de gemeten draaisnelheid per stap en vertraging, en de afstelling. Dezelfde maten als de simulatie `volg_test.py`, maar dan in de kerk gemeten.
+- **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst). Download het op de overzichtspagina en stuur het naar Claude voor een analyse.
+
+Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen, wachtwoorden of je IP-adres. Standaard staat het **uit** en zonder adres en token gaat er niets weg. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uitzetten voor de hele computer: omgevingsvariabele `PTZ_TELEMETRIE=0`.
+
+<img src="docs/screenshots/statistiek.png" width="520" alt="Statistiek instellen">
+
+<img src="docs/screenshots/statistiek-overzicht.png" width="720" alt="Overzichtspagina van de statistiek">
+
 ## Tabletweergave
 Op een iPad of tablet (aanraakscherm) gaat de **tabletweergave** vanzelf aan: grote tegels van één camera en onderin een balk met grote knoppen om de camera te kiezen, met *IN BEELD* en het statusbolletje. Zelf automatisch/aan/uit: de schakelaar **Tablet** onder *Weergave* in het menu (per apparaat).
 
@@ -265,7 +278,7 @@ Gebruik:
     - **Standaard** zet de afstelling terug.
     - Tijdens het volgen staat boven de grafiek wat de app **gemeten** heeft: hoeveel het beeld achterloopt, hoe snel de camera echt draait (×1,00 = zoals aangenomen) en de beeldhoek. Staat er een gele regel **Volgt op schatting**, dan kan de app de positie of zoom van de camera niet lezen.
     - De app **onthoudt per camera** hoe snel hij per snelheidsstap draait en welke kant op (in `cameras.json`). Na een herstart volgt hij dan meteen goed, in plaats van eerst voorzichtig opnieuw te meten. Achter de draaisnelheid staat dan *(onthouden)*. **Draaisnelheid opnieuw meten** vergeet dit, bijvoorbeeld na het vervangen of anders ophangen van een camera.
-    - **Meetlog** downloadt het meetlog (`volgen.csv` in de map met instellingen): per bekeken beeld wat de app zag en deed. Het opent in Excel direct in kolommen. Onder andere: `stap` (wat de regelaar wilde), `verstuurd` (wat echt naar de camera ging), `grens` (*links*/*rechts* als een pan-grens de camera tegenhield) en `detectie_ms` / `verwerking_ms` (hoe lang het zoeken naar personen en de rest per beeld duurden; zie je daar hoge waarden, dan is de pc te druk voor het ingestelde aantal detecties per seconde), en `gebaar` (1 als de app een uitgestoken arm negeerde). Daarnaast de ruwe metingen om snelheden en de beeldhoek na te rekenen: `x_ruw` (plek van de persoon zoals de detectie hem vond, zonder voorspelling), `personen` (hoeveel er in beeld waren), `keus` (*twijfel*: niet zeker wie het is, *wacht*: een wissel naar een ander tegengehouden, *wissel*: toch gewisseld), `beeld_leeftijd_ms` (hoe lang het beeld al binnen was), `commando_ms` (hoe lang de camera over een commando deed, alleen als er een commando ging), `pan_ruw` / `zoom_ruw` (de stand van de camera zoals hij die zelf meldt) en `pan_leeftijd_ms` (hoe oud die meting was).
+    - **Meetlog** downloadt het meetlog (`volgen.csv` in de map met instellingen): per bekeken beeld wat de app zag en deed. Het opent in Excel direct in kolommen. Onder andere: `stap` (wat de regelaar wilde), `verstuurd` (wat echt naar de camera ging), `grens` (*links*/*rechts* als een pan-grens de camera tegenhield) en `detectie_ms` / `verwerking_ms` (hoe lang het zoeken naar personen en de rest per beeld duurden; zie je daar hoge waarden, dan is de pc te druk voor het ingestelde aantal detecties per seconde), en `gebaar` (1 als de app een uitgestoken arm negeerde). Daarnaast de ruwe metingen om snelheden en de beeldhoek na te rekenen: `x_ruw` (plek van de persoon zoals de detectie hem vond, zonder voorspelling), `personen` (hoeveel er in beeld waren), `keus` (*twijfel*: niet zeker wie het is, *wacht*: een wissel naar een ander tegengehouden, *wissel*: toch gewisseld), `beeld_leeftijd_ms` (hoe lang het beeld al binnen was), `commando_ms` (hoe lang de camera over een commando deed, alleen als er een commando ging), `pan_ruw` / `zoom_ruw` (de stand van de camera zoals hij die zelf meldt) en `pan_leeftijd_ms` (hoe oud die meting was). `sessie` koppelt de regels aan één keer volgen (zie [Statistiek](#statistiek)).
     - **Kopiëren naar andere camera's**: vink de andere camera's aan en kies wat mee moet: het **kader** en/of **hoe volgen + geavanceerd**. De app vraagt eerst of je het zeker weet. **Grenzen** en de **gekozen persoon** gaan nooit mee: die horen bij de plek en het moment van elke camera.
 
 <img src="docs/screenshots/volgen-kopieren.png" width="420" alt="Kopiëren naar andere camera's">

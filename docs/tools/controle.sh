@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "== Python compileren"
 python3 -m py_compile ptz_control.py tracker.py backup.py youtube.py updater.py wininstall.py \
-  midi.py roland_v1hd.py actlog.py oefen.py liederen.py || fout=1
+  midi.py roland_v1hd.py actlog.py oefen.py liederen.py telemetrie.py || fout=1
 
 echo "== JavaScript in index.html"
 python3 - "$tmp" <<'PY' || fout=1
@@ -33,8 +33,17 @@ else
   echo "overgeslagen (numpy/opencv niet geïnstalleerd)"
 fi
 
+echo "== Statistiek (app + Cloudflare Worker)"
+uit="$(python3 docs/tools/telemetrie_test.py 2>&1)" || { echo "$uit" | grep -v '^OK '; fout=1; }
+node --check cloudflare/statistiek/src/index.js || fout=1
+if node -e "require('node:sqlite')" 2>/dev/null; then
+  uit="$(cd cloudflare/statistiek && node test/test.mjs 2>&1)" || { echo "$uit" | grep -v '^OK '; fout=1; }
+else
+  echo "Worker-test overgeslagen (node:sqlite ontbreekt, Node 22.5+ nodig)"
+fi
+
 echo "== Geen geheimen of lokale data in git"
-for p in cameras.json thumbs toegang.json workspaces.json activiteit.log volgen.csv volgen.1.csv; do
+for p in cameras.json thumbs toegang.json workspaces.json activiteit.log volgen.csv volgen.1.csv telemetrie.json telemetrie; do
   if git ls-files --error-unmatch "$p" >/dev/null 2>&1; then echo "FOUT: $p staat in git"; fout=1; fi
 done
 

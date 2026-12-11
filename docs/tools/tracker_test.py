@@ -236,6 +236,23 @@ check("volgronde: commando_ms alleen als er een commando ging (~20 ms)",
       any(r["commando_ms"] not in ("", "0", "1") and 15 <= int(r["commando_ms"]) <= 200 for r in rs)
       and any(r["commando_ms"] == "" for r in rs))
 
+# 8c. 🧑 samenvatting van de volgronde (statistiek) en de sessie-kolom in het meetlog
+sm = t.summary({"camera": "Camera 1"})
+check("samenvatting: sessie-id ook in het meetlog", sm["sessie"] == t.session and rs[-1]["sessie"] == t.session)
+check("samenvatting: persoon op 0,9 = buiten het kader, in beeld, niet bijna uit beeld",
+      sm["buiten_pct"] == 100 and sm["kwijt_pct"] == 0 and sm["in_beeld_pct"] == 100 and abs(sm["afwijking"] - 0.4) < 0.01)
+check("samenvatting: afstelling, kader en camera erbij",
+      sm["camera"] == "Camera 1" and sm["afstelling"]["max_stap"] == 6 and sm["kader_breedte"] == 0.4 and sm["beelden"] > 2)
+st = T.SessionStats("x")
+fc = {"l": 0.3, "r": 0.7, "x": 0.5}
+for i, (cx, sent) in enumerate([(0.5, 0), (0.5, 2), (0.8, -2), (0.99, 3), (None, 3)]):
+    st.frame(100 + i, cx, fc, {"fov": 30, "pos": 1}, sent, 1, "wissel" if i == 2 else "", 50, 100, None, 6)
+sm2 = st.summary()
+check("SessionStats: naar tijd gewogen, richtingwissels, wissels",
+      sm2["gemeten_s"] == 4 and sm2["in_beeld_pct"] == 75 and abs(sm2["buiten_pct"] - 200 / 3) < 0.1
+      and abs(sm2["kwijt_pct"] - 100 / 3) < 0.1 and sm2["wissels"] == 1 and abs(sm2["omk_min"] - 30) < 0.1
+      and sm2["beeldhoek"] == 30)
+
 # 9. niet zomaar wisselen: dezelfde spreker op een ledscherm (meetlog 9 dec 2026: heen en weer binnen 1 s)
 class DetLed:
     kind, note = "test", ""

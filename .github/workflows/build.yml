@@ -101,7 +101,7 @@ jobs:
         run: pip install -r packaging/requirements-build.txt
 
       - name: Snelle controle
-        run: python -m py_compile ptz_control.py tracker.py backup.py youtube.py updater.py wininstall.py midi.py roland_v1hd.py actlog.py oefen.py liederen.py
+        run: python -m py_compile ptz_control.py tracker.py backup.py youtube.py updater.py wininstall.py midi.py roland_v1hd.py actlog.py oefen.py liederen.py telemetrie.py
 
       - name: Regelaar van persoon volgen testen (nagebootste camera)
         env:
@@ -112,6 +112,11 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python docs/tools/tracker_test.py
+
+      - name: Statistiek testen (nep-Worker)
+        env:
+          PYTHONUTF8: "1"
+        run: python docs/tools/telemetrie_test.py
 
       - name: Persoonsdetector ophalen en testen (half silhouet)
         shell: bash

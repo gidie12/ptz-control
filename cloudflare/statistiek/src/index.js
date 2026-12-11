@@ -1,0 +1,296 @@
+// Cloudflare Worker: statistiek van PTZ Control.
+// Ontvangt (met INGEST_TOKEN) het dagelijkse seintje, samenvattingen per volgsessie en meetlogs, en toont
+// (met VIEW_PASSWORD) een overzichtspagina. Opslag: D1 (`DB`) en R2 (`LOGS`). Zie README.md in deze map.
+
+const MAX_JSON = 64 * 1024;
+const MAX_LOG = 50 * 1024 * 1024;
+const ID_RE = /^[0-9a-f]{32}$/;
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (e) {
+      return json({ error: "serverfout: " + (e && e.message ? e.message : e) }, 500);
+    }
+  },
+};
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const p = url.pathname;
+  if (request.method === "POST" && p.startsWith("/v1/")) {
+    if (!env.INGEST_TOKEN) return json({ error: "INGEST_TOKEN is niet ingesteld" }, 503);
+    const auth = request.headers.get("Authorization") || "";
+    if (!same(auth, "Bearer " + env.INGEST_TOKEN)) return json({ error: "token klopt niet" }, 401);
+    if (p === "/v1/ping") return ping(request, env);
+    if (p === "/v1/sessie") return sessie(request, env);
+    if (p === "/v1/meetlog") return meetlog(request, env);
+    return json({ error: "onbekend" }, 404);
+  }
+  if (request.method === "GET") {
+    const denied = checkView(request, env);
+    if (denied) return denied;
+    if (p === "/" || p === "/overzicht") return new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", ...NOCACHE } });
+    if (p === "/api/overzicht") return json(await overzicht(env));
+    if (p === "/api/sessies.csv") return sessiesCsv(env);
+    if (p.startsWith("/bestand/")) return bestand(decodeURIComponent(p.slice(9)), env);
+  }
+  return json({ error: "niet gevonden" }, 404);
+}
+
+const NOCACHE = { "Cache-Control": "no-store" };
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json", ...NOCACHE } });
+}
+
+// tijd-constante vergelijking (geen lekken via de responstijd)
+function same(a, b) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] || 0) ^ (y[i] || 0);
+  return d === 0;
+}
+
+function checkView(request, env) {
+  if (!env.VIEW_PASSWORD) return new Response("Stel eerst VIEW_PASSWORD in (npx wrangler secret put VIEW_PASSWORD).", { status: 503 });
+  const h = request.headers.get("Authorization") || "";
+  if (h.startsWith("Basic ")) {
+    let pw = "";
+    try { pw = atob(h.slice(6)).split(":").slice(1).join(":"); } catch (e) { pw = ""; }
+    if (same(pw, env.VIEW_PASSWORD)) return null;
+  }
+  return new Response("Wachtwoord nodig", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="PTZ statistiek", charset="UTF-8"', ...NOCACHE } });
+}
+
+async function readJson(request) {
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (len > MAX_JSON) throw new Bad("te groot");
+  const text = await request.text();
+  if (text.length > MAX_JSON) throw new Bad("te groot");
+  let body;
+  try { body = JSON.parse(text); } catch (e) { throw new Bad("geen JSON"); }
+  if (!body || typeof body !== "object" || !ID_RE.test(String(body.id || ""))) throw new Bad("id ontbreekt");
+  return body;
+}
+
+class Bad extends Error {}
+
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : null; }
+function str(v, max = 40) { return v === undefined || v === null ? null : String(v).slice(0, max); }
+
+async function ping(request, env) {
+  let b;
+  try { b = await readJson(request); } catch (e) { if (e instanceof Bad) return json({ error: e.message }, 400); throw e; }
+  const dag = new Date().toISOString().slice(0, 10);
+  const t = b.tellers || {};
+  await env.DB.prepare(
+    `INSERT INTO pings (id, dag, versie, os, soort, minuten, volg_minuten, presets, cameras, data)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+     ON CONFLICT(id, dag) DO UPDATE SET versie = ?3, os = ?4, soort = ?5, minuten = minuten + ?6,
+       volg_minuten = volg_minuten + ?7, presets = presets + ?8, cameras = ?9, data = ?10`)
+    .bind(b.id, dag, str(b.versie), str(b.os), str(b.soort), Math.max(0, Math.round(num(b.minuten) || 0)),
+      Math.max(0, num(t.volg_minuten) || 0), Math.max(0, Math.round(num(t.presets) || 0)), num(b.cameras),
+      JSON.stringify(b).slice(0, MAX_JSON))
+    .run();
+  return json({ ok: true });
+}
+
+async function sessie(request, env) {
+  let b;
+  try { b = await readJson(request); } catch (e) { if (e instanceof Bad) return json({ error: e.message }, 400); throw e; }
+  const sid = String(b.sessie || "").replace(/[^0-9a-f]/g, "").slice(0, 16);
+  if (!sid) return json({ error: "sessie ontbreekt" }, 400);
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO sessies (sid, id, sessie, start, versie, camera, gemeten_s, buiten_pct, kwijt_pct,
+       afwijking, omk_min, wissels, fps, beeldhoek, gain, vertraging, oefenstand, data)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`)
+    .bind(b.id + ":" + sid, b.id, sid, Math.round(num(b.start) || Date.now() / 1000), str(b.versie), str(b.camera, 20),
+      num(b.gemeten_s), num(b.buiten_pct), num(b.kwijt_pct), num(b.afwijking), num(b.omk_min), num(b.wissels),
+      num(b.fps), num(b.beeldhoek), num(b.gain), num(b.vertraging), b.oefenstand ? 1 : 0,
+      JSON.stringify(b).slice(0, MAX_JSON))
+    .run();
+  return json({ ok: true });
+}
+
+async function meetlog(request, env) {
+  const id = request.headers.get("X-PTZ-Id") || "";
+  if (!ID_RE.test(id)) return json({ error: "id ontbreekt" }, 400);
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (len > MAX_LOG) return json({ error: "te groot" }, 413);
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > MAX_LOG) return json({ error: "te groot" }, 413);
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 2 || u8[0] !== 0x1f || u8[1] !== 0x8b) return json({ error: "geen gzip" }, 400);
+  const now = new Date();
+  const rand = crypto.getRandomValues(new Uint8Array(4)).reduce((s, x) => s + x.toString(16).padStart(2, "0"), "");
+  const key = `meetlog/${id.slice(0, 8)}/${now.toISOString().slice(0, 10)}/${now.getTime()}-${rand}.csv.gz`;
+  const versie = str(request.headers.get("X-PTZ-Versie"));
+  await env.LOGS.put(key, buf, { httpMetadata: { contentType: "application/gzip" }, customMetadata: { id, versie: versie || "" } });
+  await env.DB.prepare(
+    `INSERT INTO meetlogs (key, id, ontvangen, versie, bytes, regels, van, tot) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
+    .bind(key, id, Math.round(now.getTime() / 1000), versie, buf.byteLength,
+      Math.round(num(request.headers.get("X-PTZ-Regels")) || 0),
+      num(request.headers.get("X-PTZ-Van")), num(request.headers.get("X-PTZ-Tot")))
+    .run();
+  return json({ ok: true, key });
+}
+
+async function bestand(key, env) {
+  if (!/^meetlog\/[0-9a-f]{8}\/\d{4}-\d{2}-\d{2}\/[0-9]+-[0-9a-f]+\.csv\.gz$/.test(key)) return json({ error: "niet gevonden" }, 404);
+  const obj = await env.LOGS.get(key);
+  if (!obj) return json({ error: "niet gevonden" }, 404);
+  const name = "ptz-meetlog-" + key.split("/").slice(2).join("-");
+  return new Response(obj.body, { headers: { "Content-Type": "application/gzip", "Content-Disposition": `attachment; filename="${name}"`, ...NOCACHE } });
+}
+
+async function all(env, sql, ...args) {
+  const r = await env.DB.prepare(sql).bind(...args).all();
+  return r.results || [];
+}
+
+async function overzicht(env) {
+  const now = Math.floor(Date.now() / 1000);
+  const dag = (s) => new Date((now - s) * 1000).toISOString().slice(0, 10);
+  const [act7] = await all(env, "SELECT COUNT(DISTINCT id) AS n FROM pings WHERE dag >= ?1", dag(7 * 86400));
+  const [act30] = await all(env, "SELECT COUNT(DISTINCT id) AS n FROM pings WHERE dag >= ?1", dag(30 * 86400));
+  const [tot] = await all(env, "SELECT COUNT(DISTINCT id) AS n FROM pings");
+  const weken = await all(env,
+    `SELECT strftime('%Y-%W', dag) AS week, MIN(dag) AS van, COUNT(DISTINCT id) AS installaties,
+            ROUND(SUM(minuten) / 60.0, 1) AS uren, ROUND(SUM(volg_minuten) / 60.0, 1) AS volg_uren, SUM(presets) AS presets
+     FROM pings WHERE dag >= ?1 GROUP BY week ORDER BY week`, dag(26 * 7 * 86400));
+  const versies = await all(env,
+    `SELECT p.versie AS versie, p.os AS os, COUNT(*) AS installaties, MAX(p.dag) AS laatst
+     FROM pings p JOIN (SELECT id, MAX(dag) AS dag FROM pings GROUP BY id) l ON l.id = p.id AND l.dag = p.dag
+     WHERE p.dag >= ?1 GROUP BY p.versie, p.os ORDER BY laatst DESC`, dag(60 * 86400));
+  // volgen: per versie en per week, gewogen naar gemeten tijd (een sessie van een uur telt zwaarder dan van een minuut)
+  const W = `COUNT(*) AS sessies, ROUND(SUM(gemeten_s) / 3600.0, 2) AS uren,
+     ROUND(SUM(buiten_pct * gemeten_s) / SUM(gemeten_s), 1) AS buiten, ROUND(SUM(kwijt_pct * gemeten_s) / SUM(gemeten_s), 1) AS kwijt,
+     ROUND(SUM(afwijking * gemeten_s) / SUM(gemeten_s), 3) AS afwijking, ROUND(SUM(omk_min * gemeten_s) / SUM(gemeten_s), 1) AS omk,
+     ROUND(SUM(wissels) * 3600.0 / SUM(gemeten_s), 1) AS wissels_uur, ROUND(SUM(fps * gemeten_s) / SUM(gemeten_s), 1) AS fps`;
+  const perVersie = await all(env,
+    `SELECT versie, ${W}, MIN(start) AS eerst FROM sessies WHERE gemeten_s > 0 AND oefenstand = 0 GROUP BY versie ORDER BY eerst`);
+  const perWeek = await all(env,
+    `SELECT strftime('%Y-%W', start, 'unixepoch') AS week, MIN(date(start, 'unixepoch')) AS van, ${W}
+     FROM sessies WHERE gemeten_s > 0 AND oefenstand = 0 AND start >= ?1 GROUP BY week ORDER BY week`, now - 26 * 7 * 86400);
+  const perCamera = await all(env,
+    `SELECT camera, ${W} FROM sessies WHERE gemeten_s > 0 AND oefenstand = 0 AND start >= ?1 GROUP BY camera ORDER BY camera`, now - 60 * 86400);
+  const sessies = await all(env,
+    `SELECT sid, start, versie, camera, gemeten_s, buiten_pct, kwijt_pct, afwijking, omk_min, wissels, fps, beeldhoek,
+            gain, vertraging, oefenstand FROM sessies ORDER BY start DESC LIMIT 100`);
+  const logs = await all(env, "SELECT key, ontvangen, versie, bytes, regels, van, tot FROM meetlogs ORDER BY ontvangen DESC LIMIT 100");
+  return { nu: now, actief7: act7 ? act7.n : 0, actief30: act30 ? act30.n : 0, totaal: tot ? tot.n : 0,
+    weken, versies, perVersie, perWeek, perCamera, sessies, logs };
+}
+
+async function sessiesCsv(env) {
+  const rows = await all(env, "SELECT data FROM sessies ORDER BY start");
+  const keys = ["start", "versie", "camera", "oefenstand", "duur_s", "gemeten_s", "in_beeld_pct", "buiten_pct", "kwijt_pct",
+    "afwijking", "omk_min", "cmd_min", "max_stap_pct", "positie_pct", "beeldhoek", "personen", "wissels", "wacht", "twijfel",
+    "gebaar", "fps", "detectie_ms", "beeld_leeftijd_ms", "commando_ms", "gain", "vertraging", "gain_gemeten", "uit_geheugen",
+    "graden_per_stap", "afstelling", "kader_breedte", "kader_x", "detector", "aangeklikt", "gezicht", "grenzen", "geen_beeld_pct", "sessie"];
+  const cell = (v) => {
+    if (v === undefined || v === null) return "";
+    if (typeof v === "object") v = JSON.stringify(v);
+    if (typeof v === "number") return String(v).replace(".", ",");
+    if (typeof v === "boolean") return v ? "1" : "0";
+    v = String(v);
+    return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
+  const lines = ["﻿" + keys.join(";")];
+  for (const r of rows) {
+    let d;
+    try { d = JSON.parse(r.data); } catch (e) { continue; }
+    lines.push(keys.map((k) => cell(d[k])).join(";"));
+  }
+  return new Response(lines.join("\n") + "\n", { headers: { "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": 'attachment; filename="ptz-volgsessies.csv"', ...NOCACHE } });
+}
+
+// ---------------------------------------------------------------- overzichtspagina
+const PAGE = `<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PTZ Control · statistiek</title>
+<style>
+:root{--bg:#f4f6fb;--panel:#fff;--txt:#1e2433;--muted:#6b7385;--line:#e3e7ef;--accent:#4f46e5;--accent2:#a5b4fc;--ok:#16a34a;--warn:#d97706;--live:#dc2626;--hdr:#1b2140}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 Inter,system-ui,sans-serif;background:var(--bg);color:var(--txt)}
+header{background:var(--hdr);color:#e8ebf7;padding:14px 20px;display:flex;align-items:center;gap:12px}
+header h1{font-size:17px;margin:0;font-weight:600}header .sp{flex:1}header a{color:#c7d2fe;font-size:13px}
+main{max-width:1180px;margin:0 auto;padding:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(20,30,60,.05);margin-bottom:12px}
+.kpi .v{font-size:26px;font-weight:650}.kpi .l{color:var(--muted);font-size:12.5px}
+h2{font-size:15px;margin:0 0 10px}p.note{color:var(--muted);font-size:12.5px;margin:4px 0 10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid2>*,main>*{min-width:0}@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:500}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}.good{color:var(--ok)}.bad{color:var(--live)}.tag{font-size:11px;background:#fef3c7;color:#92400e;border-radius:999px;padding:1px 7px}
+svg text{font:11px Inter,system-ui,sans-serif;fill:var(--muted)}a{color:var(--accent)}
+.leg{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:4px}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+</style></head><body>
+<header><h1>PTZ Control · statistiek</h1><span class="sp"></span><a href="/api/sessies.csv">Alle volgsessies (CSV)</a></header>
+<main id="m"><p class="note">Laden…</p></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const nl = (v, d = 1) => v === null || v === undefined ? "–" : Number(v).toLocaleString("nl-NL", {minimumFractionDigits: d, maximumFractionDigits: d});
+const dt = (s) => s ? new Date(s * 1000).toLocaleString("nl-NL", {dateStyle: "short", timeStyle: "short"}) : "–";
+function bars(rows, key, label, color, W = 520) {
+  const H = 150, P = 26, n = rows.length || 1, max = Math.max(1, ...rows.map((r) => r[key] || 0));
+  const bw = (W - P * 2) / n;
+  let s = '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" width="100%">';
+  rows.forEach((r, i) => {
+    const h = (r[key] || 0) / max * (H - 10), x = P + i * bw;
+    s += '<rect x="' + (x + 2) + '" y="' + (H - h) + '" width="' + Math.max(2, bw - 4) + '" height="' + h + '" rx="3" fill="' + color + '"><title>' + esc(r.van) + ': ' + nl(r[key], 1) + ' ' + label + '</title></rect>';
+    if (n <= 14 || i % Math.ceil(n / 10) === 0) s += '<text x="' + (x + bw / 2) + '" y="' + (H + 15) + '" text-anchor="middle">' + esc((r.van || "").slice(5)) + '</text>';
+  });
+  s += '<text x="2" y="12">' + nl(max, max < 10 ? 1 : 0) + '</text></svg>';
+  return s;
+}
+function lines(rows, series, W = 520) {
+  const H = 170, P = 30, n = rows.length;
+  if (n < 1) return '<p class="note">Nog geen volgsessies.</p>';
+  const max = Math.max(5, ...rows.flatMap((r) => series.map((sr) => r[sr.k] || 0)));
+  const X = (i) => P + (n === 1 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (n - 1)), Y = (v) => H - (v || 0) / max * (H - 12);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" width="100%">';
+  for (let g = 0; g <= 4; g++) { const y = H - g * (H - 12) / 4; s += '<line x1="' + P + '" x2="' + (W - 6) + '" y1="' + y + '" y2="' + y + '" stroke="#e3e7ef"/><text x="2" y="' + (y + 4) + '">' + Math.round(max * g / 4) + '%</text>'; }
+  for (const sr of series) {
+    s += '<polyline fill="none" stroke="' + sr.c + '" stroke-width="2.2" points="' + rows.map((r, i) => X(i) + ',' + Y(r[sr.k])).join(" ") + '"/>';
+    rows.forEach((r, i) => { s += '<circle cx="' + X(i) + '" cy="' + Y(r[sr.k]) + '" r="3.2" fill="' + sr.c + '"><title>' + esc(r.versie || r.van) + ': ' + sr.l + ' ' + nl(r[sr.k]) + '%</title></circle>'; });
+  }
+  rows.forEach((r, i) => { if (n <= 12 || i % Math.ceil(n / 10) === 0) s += '<text x="' + X(i) + '" y="' + (H + 15) + '" text-anchor="middle">' + esc(r.versie || (r.van || "").slice(5)) + '</text>'; });
+  return s + '</svg><div class="leg">' + series.map((sr) => '<span><i style="background:' + sr.c + '"></i>' + sr.l + '</span>').join("") + '</div>';
+}
+function trend(rows, k) {
+  if (rows.length < 2) return "";
+  const a = rows[rows.length - 2][k], b = rows[rows.length - 1][k];
+  if (a === null || b === null) return "";
+  return b < a ? ' <span class="good">▼ beter</span>' : b > a ? ' <span class="bad">▲ slechter</span>' : "";
+}
+const vtab = (rows, first) => '<div class="scroll"><table><tr><th>' + first + '</th><th class="n">Sessies</th><th class="n">Uren</th><th class="n">Buiten kader</th><th class="n">Uit beeld</th><th class="n">Afwijking</th><th class="n">Omk./min</th><th class="n">Wissels/uur</th><th class="n">Beelden/s</th></tr>' +
+  rows.map((r) => '<tr><td>' + esc(r.versie || r.camera || r.van) + '</td><td class="n">' + r.sessies + '</td><td class="n">' + nl(r.uren, 1) + '</td><td class="n">' + nl(r.buiten) + '%</td><td class="n">' + nl(r.kwijt) + '%</td><td class="n">' + nl(r.afwijking, 3) + '</td><td class="n">' + nl(r.omk) + '</td><td class="n">' + nl(r.wissels_uur) + '</td><td class="n">' + nl(r.fps) + '</td></tr>').join("") + '</table></div>';
+async function load() {
+  const d = await (await fetch("/api/overzicht", {cache: "no-store"})).json();
+  const lastWeek = d.weken[d.weken.length - 1] || {};
+  let h = '<div class="kpis">' +
+    '<div class="card kpi"><div class="v">' + d.actief7 + '</div><div class="l">actieve installaties (7 dagen)</div></div>' +
+    '<div class="card kpi"><div class="v">' + d.actief30 + '</div><div class="l">actief (30 dagen) · ' + d.totaal + ' ooit</div></div>' +
+    '<div class="card kpi"><div class="v">' + nl(lastWeek.uren || 0) + '</div><div class="l">uur gebruikt deze week</div></div>' +
+    '<div class="card kpi"><div class="v">' + nl(lastWeek.volg_uren || 0) + '</div><div class="l">uur gevolgd deze week</div></div></div>';
+  h += '<div class="card"><h2>Wordt volgen beter? Per versie</h2><p class="note">Lager is beter. Gewogen naar gevolgde tijd; de oefenstand telt niet mee.' + trend(d.perVersie, "buiten") + '</p>' +
+    lines(d.perVersie, [{k: "buiten", l: "buiten het kader", c: "#4f46e5"}, {k: "kwijt", l: "(bijna) uit beeld", c: "#dc2626"}], 1100) + vtab(d.perVersie, "Versie") + '</div>';
+  h += '<div class="grid2"><div class="card"><h2>Volgen per week</h2>' + lines(d.perWeek, [{k: "buiten", l: "buiten het kader", c: "#4f46e5"}, {k: "kwijt", l: "uit beeld", c: "#dc2626"}]) + '</div>' +
+    '<div class="card"><h2>Per camera (60 dagen)</h2>' + vtab(d.perCamera, "Camera") + '</div></div>';
+  h += '<div class="grid2"><div class="card"><h2>Actieve installaties per week</h2>' + bars(d.weken, "installaties", "installaties", "#4f46e5") + '</div>' +
+    '<div class="card"><h2>Uren gebruikt per week</h2>' + bars(d.weken, "uren", "uur", "#a5b4fc") + '</div></div>';
+  h += '<div class="card"><h2>Versies (60 dagen)</h2><div class="scroll"><table><tr><th>Versie</th><th>Systeem</th><th class="n">Installaties</th><th>Laatst gezien</th></tr>' +
+    d.versies.map((r) => '<tr><td>' + esc(r.versie) + '</td><td>' + esc(r.os) + '</td><td class="n">' + r.installaties + '</td><td>' + esc(r.laatst) + '</td></tr>').join("") + '</table></div></div>';
+  h += '<div class="card"><h2>Laatste volgsessies</h2><p class="note">De laatste 30; alles staat in <a href="/api/sessies.csv">Alle volgsessies (CSV)</a>.</p><div class="scroll"><table><tr><th>Start</th><th>Versie</th><th>Camera</th><th class="n">Minuten</th><th class="n">Buiten</th><th class="n">Uit beeld</th><th class="n">Afwijking</th><th class="n">Omk./min</th><th class="n">Wissels</th><th class="n">Beelden/s</th><th class="n">Beeldhoek</th><th class="n">Vertraging</th></tr>' +
+    d.sessies.slice(0, 30).map((r) => '<tr><td>' + dt(r.start) + (r.oefenstand ? ' <span class="tag">oefenen</span>' : '') + '</td><td>' + esc(r.versie) + '</td><td>' + esc(r.camera) + '</td><td class="n">' + nl(r.gemeten_s / 60) + '</td><td class="n">' + nl(r.buiten_pct) + '%</td><td class="n">' + nl(r.kwijt_pct) + '%</td><td class="n">' + nl(r.afwijking, 3) + '</td><td class="n">' + nl(r.omk_min) + '</td><td class="n">' + (r.wissels ?? "–") + '</td><td class="n">' + nl(r.fps) + '</td><td class="n">' + nl(r.beeldhoek, 0) + '°</td><td class="n">' + nl(r.vertraging, 2) + ' s</td></tr>').join("") + '</table></div></div>';
+  h += '<div class="card"><h2>Meetlogs</h2><p class="note">Ingepakt (gzip). Stuur deze naar Claude voor een analyse.</p><div class="scroll"><table><tr><th>Ontvangen</th><th>Versie</th><th>Van – tot</th><th class="n">Regels</th><th class="n">Grootte</th><th></th></tr>' +
+    d.logs.map((r) => '<tr><td>' + dt(r.ontvangen) + '</td><td>' + esc(r.versie) + '</td><td>' + dt(r.van) + ' – ' + dt(r.tot) + '</td><td class="n">' + nl(r.regels, 0) + '</td><td class="n">' + nl(r.bytes / 1048576, 1) + ' MB</td><td><a href="/bestand/' + encodeURIComponent(r.key) + '">Downloaden</a></td></tr>').join("") + '</table></div></div>';
+  $("#m").innerHTML = h;
+}
+load().catch((e) => { $("#m").innerHTML = '<p class="note">Laden mislukt: ' + esc(e.message) + '</p>'; });
+</script></body></html>`;
