@@ -18,7 +18,7 @@ const D1 = {
     const b = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
     return {
       bind(...a) { args = order.length ? order.map((i) => b(a[i])) : a.map(b); return this; },
-      async run() { st.run(...args); return { success: true }; },
+      async run() { st.run(...args); return { success: true, meta: { size_after: 123456 } }; },
       async all() { return { results: st.all(...args) }; },
       async first() { return st.get(...args) ?? null; },
     };
@@ -28,6 +28,8 @@ const store = new Map();
 const R2 = {
   async put(k, v) { store.set(k, new Uint8Array(v)); },
   async get(k) { return store.has(k) ? { body: store.get(k) } : null; },
+  async delete(keys) { for (const k of [].concat(keys)) store.delete(k); },
+  async list({ prefix = "" } = {}) { return { objects: [...store].filter(([k]) => k.startsWith(prefix)).map(([key, v]) => ({ key, size: v.length })), truncated: false }; },
 };
 const env = { DB: D1, LOGS: R2, INGEST_TOKEN: "geheim-123", VIEW_PASSWORD: "kijk" };
 const ID = "0123456789abcdef0123456789abcdef";
@@ -92,6 +94,25 @@ ok(ml1.status === 200 && ml2.status === 429, "max. MB meetlog per dag: " + ml1.s
 const o2 = await (await req("/api/overzicht", view)).json();
 ok(o2.geweigerd7 === 4, "geweigerde verzoeken geteld: " + o2.geweigerd7);
 ok(!db.prepare("SELECT * FROM installaties WHERE id = ?").get(ID3), "geweigerde nieuwe installatie niet opgeslagen");
+
+const o3 = (await (await req("/api/overzicht", view)).json()).opslag;
+const r2tot = [...store.values()].reduce((a, v) => a + v.length, 0);
+ok(o3.db_bytes === 123456 && o3.r2_bytes === r2tot && o3.r2_files === store.size && o3.rows.sessies === db.prepare("SELECT COUNT(*) AS n FROM sessies").get().n && o3.db_free === 5 * 1024 ** 3,
+  "opslag: database, meetlogs, aantallen: " + JSON.stringify(o3));
+
+// oude gegevens verwijderen
+const rm = (body, extra = {}) => req("/api/opruimen", { method: "POST", headers: { Authorization: "Basic " + btoa("x:kijk"), "Content-Type": "application/json", "X-PTZ-Opruimen": "1", ...extra }, body: JSON.stringify(body) });
+ok((await req("/api/opruimen", { method: "POST", body: "{}" })).status === 401, "opruimen zonder wachtwoord → 401");
+ok((await worker.fetch(new Request("https://x.test/api/opruimen", { method: "POST", headers: { Authorization: "Basic " + btoa("x:kijk") }, body: "{}" }), env)).status === 403, "opruimen zonder eigen kop (CSRF) → 403");
+db.prepare("UPDATE meetlogs SET ontvangen = ontvangen - 400 * 86400 WHERE rowid = (SELECT MIN(rowid) FROM meetlogs)").run();
+const oldKey = db.prepare("SELECT key FROM meetlogs ORDER BY ontvangen LIMIT 1").get().key;
+const nSess = db.prepare("SELECT COUNT(*) AS n FROM sessies").get().n;
+const rr = await (await rm({ dagen: 180, meetlogs: true })).json();
+ok(rr.ok && rr.meetlogs === 1 && !store.has(oldKey) && !db.prepare("SELECT 1 FROM meetlogs WHERE key = ?").get(oldKey), "oude meetlog uit R2 en database: " + JSON.stringify(rr));
+ok(db.prepare("SELECT COUNT(*) AS n FROM sessies").get().n === nSess, "sessies blijven als ze niet aangevinkt zijn");
+const ra = await (await rm({ dagen: 0, meetlogs: true, sessies: true, pings: true })).json();
+ok(ra.ok && store.size === 0 && db.prepare("SELECT COUNT(*) AS n FROM sessies").get().n === 0 && db.prepare("SELECT COUNT(*) AS n FROM pings").get().n === 0, "alles verwijderen: " + JSON.stringify(ra));
+ok((await (await rm({ dagen: -1, meetlogs: true })).json()).error, "ongeldig aantal dagen geweigerd");
 
 console.log(fails ? `\n${fails} FOUT(EN)` : "\nALLES OK");
 process.exit(fails ? 1 : 0);

@@ -63,6 +63,15 @@ async function route(request, env) {
     if (p === "/v1/meetlog") return meetlog(request, env);
     return json({ error: "onbekend" }, 404);
   }
+  if (request.method === "POST" && p === "/api/opruimen") {
+    const denied = checkView(request, env);
+    if (denied) return denied;
+    // tegen CSRF: een andere website kan deze kop niet meesturen (geen CORS), het wachtwoord gaat wel vanzelf mee
+    if (request.headers.get("X-PTZ-Opruimen") !== "1") return json({ error: "kop X-PTZ-Opruimen ontbreekt" }, 403);
+    let b;
+    try { b = await request.json(); } catch (e) { return json({ error: "geen JSON" }, 400); }
+    return json(await opruimen(env, b || {}));
+  }
   if (request.method === "GET") {
     const denied = checkView(request, env);
     if (denied) return denied;
@@ -191,6 +200,62 @@ async function all(env, sql, ...args) {
   return r.results || [];
 }
 
+// Opslag: grootte van de database (D1 geeft die mee bij elke query) en van de meetlogs in R2 (bij elkaar opgeteld).
+const FREE_DB = 5 * 1024 ** 3, FREE_R2 = 10 * 1024 ** 3;   // gratis deel van Cloudflare
+async function opslag(env) {
+  let db = null;
+  try {
+    const r = await env.DB.prepare("SELECT 1").run();
+    db = r && r.meta && Number.isFinite(r.meta.size_after) ? r.meta.size_after : null;
+  } catch (e) { db = null; }
+  const rij = async (t) => { const [x] = await all(env, `SELECT COUNT(*) AS n FROM ${t}`); return x ? x.n : 0; };
+  let r2 = 0, files = 0, cursor, pages = 0;
+  try {
+    do {   // hooguit 20.000 bestanden tellen (≈ 150 jaar wekelijkse diensten)
+      const l = await env.LOGS.list({ prefix: "meetlog/", cursor, limit: 1000 });
+      for (const o of l.objects || []) { r2 += o.size || 0; files++; }
+      cursor = l.truncated ? l.cursor : undefined;
+    } while (cursor && ++pages < 20);
+  } catch (e) { r2 = null; }
+  return { db_bytes: db, db_free: FREE_DB, rows: { pings: await rij("pings"), sessies: await rij("sessies"), meetlogs: await rij("meetlogs") },
+    r2_bytes: r2, r2_files: files, r2_free: FREE_R2 };
+}
+
+// Oude gegevens verwijderen (vanaf de overzichtspagina): alles van vóór `dagen` dagen geleden, per soort.
+async function opruimen(env, b) {
+  const dagen = Math.round(Number(b.dagen));
+  if (!Number.isFinite(dagen) || dagen < 0 || dagen > 3650) return { error: "aantal dagen klopt niet" };
+  // 0 = alles (ook van vandaag)
+  const grens = dagen === 0 ? 1e12 : Math.floor(Date.now() / 1000) - dagen * 86400;
+  const grensDag = dagen === 0 ? "9999-12-31" : new Date(grens * 1000).toISOString().slice(0, 10);
+  const out = { dagen, meetlogs: 0, mb: 0, sessies: 0, pings: 0 };
+  if (b.meetlogs) {
+    for (;;) {
+      const rows = await all(env, "SELECT key, bytes FROM meetlogs WHERE ontvangen < ?1 LIMIT 500", grens);
+      if (!rows.length) break;
+      await env.LOGS.delete(rows.map((r) => r.key));
+      for (const r of rows) {
+        await env.DB.prepare("DELETE FROM meetlogs WHERE key = ?1").bind(r.key).run();
+        out.meetlogs++; out.mb += (r.bytes || 0) / 1048576;
+      }
+    }
+    out.mb = Math.round(out.mb * 10) / 10;
+  }
+  const count = async (sql, ...a) => { const [x] = await all(env, sql, ...a); return x ? x.n : 0; };
+  if (b.sessies) {
+    out.sessies = await count("SELECT COUNT(*) AS n FROM sessies WHERE start < ?1", grens);
+    await env.DB.prepare("DELETE FROM sessies WHERE start < ?1").bind(grens).run();
+  }
+  if (b.pings) {
+    out.pings = await count("SELECT COUNT(*) AS n FROM pings WHERE dag < ?1", grensDag);
+    await env.DB.prepare("DELETE FROM pings WHERE dag < ?1").bind(grensDag).run();
+  }
+  // tellers van de daggrenzen zijn na een dag niet meer nodig
+  const oud = new Date(Date.now() - 31 * 86400000).toISOString().slice(0, 10);
+  await env.DB.prepare("DELETE FROM quota WHERE dag < ?1").bind(oud).run();
+  return { ok: true, ...out };
+}
+
 async function overzicht(env) {
   const now = Math.floor(Date.now() / 1000);
   const dag = (s) => new Date((now - s) * 1000).toISOString().slice(0, 10);
@@ -222,7 +287,7 @@ async function overzicht(env) {
             gain, vertraging, oefenstand FROM sessies ORDER BY start DESC LIMIT 100`);
   const logs = await all(env, "SELECT key, ontvangen, versie, bytes, regels, van, tot FROM meetlogs ORDER BY ontvangen DESC LIMIT 100");
   const [ref] = await all(env, "SELECT COALESCE(SUM(n), 0) AS n FROM quota WHERE id = '*' AND soort = 'geweigerd' AND dag >= ?1", dag(7 * 86400));
-  return { nu: now, geweigerd7: ref ? ref.n : 0, actief7: act7 ? act7.n : 0, actief30: act30 ? act30.n : 0, totaal: tot ? tot.n : 0,
+  return { nu: now, geweigerd7: ref ? ref.n : 0, opslag: await opslag(env), actief7: act7 ? act7.n : 0, actief30: act30 ? act30.n : 0, totaal: tot ? tot.n : 0,
     weken, versies, perVersie, perWeek, perCamera, sessies, logs };
 }
 
@@ -329,11 +394,41 @@ async function load() {
     '<div class="card"><h2>Uren gebruikt per week</h2>' + bars(d.weken, "uren", "uur", "#a5b4fc") + '</div></div>';
   h += '<div class="card"><h2>Versies (60 dagen)</h2><div class="scroll"><table><tr><th>Versie</th><th>Systeem</th><th class="n">Installaties</th><th>Laatst gezien</th></tr>' +
     d.versies.map((r) => '<tr><td>' + esc(r.versie) + '</td><td>' + esc(r.os) + '</td><td class="n">' + r.installaties + '</td><td>' + esc(r.laatst) + '</td></tr>').join("") + '</table></div></div>';
+  const op = d.opslag || {};
+  const mb = (b) => b === null || b === undefined ? "–" : b < 1048576 ? nl(b / 1024, 0) + " KB" : nl(b / 1048576, 1) + " MB";
+  const bar = (b, free) => { const p = b ? Math.max(0.5, Math.min(100, 100 * b / free)) : 0;
+    return '<div style="height:8px;border-radius:999px;background:#e3e7ef;margin:6px 0 4px"><div style="height:8px;border-radius:999px;background:#4f46e5;width:' + p + '%"></div></div>'; };
+  h += '<div class="card"><h2>Opslag</h2><div class="grid2">' +
+    '<div><b>Database</b> <span class="note">' + mb(op.db_bytes) + ' van ' + nl((op.db_free || 0) / 1073741824, 0) + ' GB gratis</span>' + bar(op.db_bytes, op.db_free || 1) +
+    '<p class="note">' + nl((op.rows || {}).pings || 0, 0) + ' seintjes · ' + nl((op.rows || {}).sessies || 0, 0) + ' volgsessies · ' + nl((op.rows || {}).meetlogs || 0, 0) + ' meetlogs</p></div>' +
+    '<div><b>Meetlogs</b> <span class="note">' + mb(op.r2_bytes) + ' van ' + nl((op.r2_free || 0) / 1073741824, 0) + ' GB gratis</span>' + bar(op.r2_bytes, op.r2_free || 1) +
+    '<p class="note">' + nl(op.r2_files || 0, 0) + ' bestanden</p></div></div></div>';
+  h += '<div class="card"><h2>Oude gegevens verwijderen</h2><p class="note">Verwijdert alles van vóór de gekozen periode. Dit kan niet ongedaan worden gemaakt.</p>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">Ouder dan <select id="rmDays"><option value="30">30 dagen</option><option value="90">90 dagen</option><option value="180" selected>180 dagen</option><option value="365">1 jaar</option><option value="0">alles</option></select>' +
+    '<label><input type="checkbox" id="rmLogs" checked> meetlogs</label><label><input type="checkbox" id="rmSess"> volgsessies</label><label><input type="checkbox" id="rmPings"> seintjes</label>' +
+    '<button id="rmGo" style="font:inherit;padding:6px 14px;border-radius:9px;border:1px solid #dc2626;background:#fff;color:#dc2626;cursor:pointer">Verwijderen</button><span id="rmMsg" class="note"></span></div></div>';
   h += '<div class="card"><h2>Laatste volgsessies</h2><p class="note">De laatste 30; alles staat in <a href="/api/sessies.csv">Alle volgsessies (CSV)</a>.</p><div class="scroll"><table><tr><th>Start</th><th>Versie</th><th>Camera</th><th class="n">Minuten</th><th class="n">Buiten</th><th class="n">Uit beeld</th><th class="n">Afwijking</th><th class="n">Omk./min</th><th class="n">Wissels</th><th class="n">Beelden/s</th><th class="n">Beeldhoek</th><th class="n">Vertraging</th></tr>' +
     d.sessies.slice(0, 30).map((r) => '<tr><td>' + dt(r.start) + (r.oefenstand ? ' <span class="tag">oefenen</span>' : '') + '</td><td>' + esc(r.versie) + '</td><td>' + esc(r.camera) + '</td><td class="n">' + nl(r.gemeten_s / 60) + '</td><td class="n">' + nl(r.buiten_pct) + '%</td><td class="n">' + nl(r.kwijt_pct) + '%</td><td class="n">' + nl(r.afwijking, 3) + '</td><td class="n">' + nl(r.omk_min) + '</td><td class="n">' + (r.wissels ?? "–") + '</td><td class="n">' + nl(r.fps) + '</td><td class="n">' + nl(r.beeldhoek, 0) + '°</td><td class="n">' + nl(r.vertraging, 2) + ' s</td></tr>').join("") + '</table></div></div>';
   h += '<div class="card"><h2>Meetlogs</h2><p class="note">Ingepakt (gzip). Stuur deze naar Claude voor een analyse.</p><div class="scroll"><table><tr><th>Ontvangen</th><th>Versie</th><th>Van – tot</th><th class="n">Regels</th><th class="n">Grootte</th><th></th></tr>' +
     d.logs.map((r) => '<tr><td>' + dt(r.ontvangen) + '</td><td>' + esc(r.versie) + '</td><td>' + dt(r.van) + ' – ' + dt(r.tot) + '</td><td class="n">' + nl(r.regels, 0) + '</td><td class="n">' + nl(r.bytes / 1048576, 1) + ' MB</td><td><a href="/bestand/' + encodeURIComponent(r.key) + '">Downloaden</a></td></tr>').join("") + '</table></div></div>';
   $("#m").innerHTML = h;
+  let armed = false;
+  $("#rmGo").onclick = async () => {
+    const days = Number($("#rmDays").value), what = { meetlogs: $("#rmLogs").checked, sessies: $("#rmSess").checked, pings: $("#rmPings").checked };
+    if (!what.meetlogs && !what.sessies && !what.pings) { $("#rmMsg").textContent = "Kies wat je wilt verwijderen."; return; }
+    if (!armed) {   // eerst bevestigen in de knop zelf
+      armed = true; $("#rmGo").textContent = "Zeker? Klik nogmaals"; $("#rmGo").style.background = "#dc2626"; $("#rmGo").style.color = "#fff";
+      $("#rmMsg").textContent = (days ? "ouder dan " + days + " dagen" : "alles") + " wordt definitief verwijderd";
+      return;
+    }
+    $("#rmGo").disabled = true; $("#rmMsg").textContent = "Bezig…";
+    try {
+      const r = await (await fetch("/api/opruimen", { method: "POST", headers: { "Content-Type": "application/json", "X-PTZ-Opruimen": "1" }, body: JSON.stringify({ dagen: days, ...what }) })).json();
+      if (!r.ok) throw new Error(r.error || "mislukt");
+      $("#rmMsg").textContent = "Verwijderd: " + r.meetlogs + " meetlogs (" + nl(r.mb) + " MB), " + r.sessies + " volgsessies, " + r.pings + " seintjes.";
+      setTimeout(load, 2500);
+    } catch (e) { $("#rmMsg").textContent = "Verwijderen mislukt: " + e.message; $("#rmGo").disabled = false; }
+  };
 }
 load().catch((e) => { $("#m").innerHTML = '<p class="note">Laden mislukt: ' + esc(e.message) + '</p>'; });
 </script></body></html>`;

@@ -104,6 +104,18 @@ en draai `npx wrangler deploy`. Weigert de Worker iets, dan bewaart PTZ Control 
 op de overzichtspagina staat hoeveel verzoeken er de laatste 7 dagen geweigerd zijn. Gebeurt dat vaak zonder dat jij
 iets bijzonders deed, maak dan een nieuw token.
 
+## Opslag en oude gegevens verwijderen
+
+Op de overzichtspagina staat een kaart **Opslag**: hoe groot de database (D1) en de meetlogs (R2) zijn, tegenover het
+gratis deel van Cloudflare (5 GB en 10 GB), en hoeveel seintjes, volgsessies en meetlogs erin staan.
+
+Daaronder **Oude gegevens verwijderen**: kies *ouder dan* (30 dagen, 90 dagen, 180 dagen, 1 jaar of alles) en wat weg
+mag (meetlogs, volgsessies, seintjes) en klik twee keer op **Verwijderen** (de tweede klik is de bevestiging). Meetlogs
+worden uit R2 én uit de lijst gehaald. Dit kan niet ongedaan worden gemaakt. Tip: laat de volgsessies staan, die zijn
+klein en tonen of volgen per versie beter wordt; de meetlogs nemen de ruimte in.
+
+Bijwerken na een nieuwe versie van deze map: `git pull`, dan in `cloudflare/statistiek` opnieuw `npx wrangler deploy`.
+
 ## Adressen
 
 | Adres | Wat | Beveiliging |
@@ -112,6 +124,7 @@ iets bijzonders deed, maak dan een nieuw token.
 | `/api/overzicht` | cijfers voor de pagina (JSON) | `VIEW_PASSWORD` |
 | `/api/sessies.csv` | alle volgsessies (puntkomma's, opent in Excel) | `VIEW_PASSWORD` |
 | `/bestand/<key>` | meetlog downloaden (`.csv.gz`) | `VIEW_PASSWORD` |
+| `POST /api/opruimen` | oude gegevens verwijderen (`{dagen, meetlogs, sessies, pings}`) | `VIEW_PASSWORD` + kop `X-PTZ-Opruimen: 1` |
 | `POST /v1/ping`, `/v1/sessie`, `/v1/meetlog` | van PTZ Control | `Authorization: Bearer <INGEST_TOKEN>` |
 
 ## Bijwerken en testen
