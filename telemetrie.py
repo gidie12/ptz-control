@@ -52,6 +52,10 @@ REPORT_MAX = 2 * 1024 * 1024    # een melding (met bijlagen) hooguit zo groot
 QUEUE_MAX = 200 * 1024 * 1024   # wachtrij nooit groter dan dit (oudste eerst weg)
 TIMEOUT = 30
 RETRY = 300                 # s wachten na een mislukte verzending
+STATUS_EVERY = int(os.environ.get("PTZ_MELDING_STATUS_S", 24 * 3600))   # s tussen twee keer de status van eigen meldingen ophalen
+REPORTS_KEEP = 50           # zoveel eigen meldingen onthouden (alleen nummer, eerste regel tekst en de status)
+REPORT_FINAL_DAYS = 60      # opgelost / n.v.t. langer dan dit geleden: niet meer opvragen
+REPORT_STATUSES = ("nieuw", "bekeken", "gepland", "opgelost", "nvt")
 URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~\-/]*)?$")
 OFF = os.environ.get("PTZ_TELEMETRIE", "1") == "0"
 BUILTIN_FILE = "statistiek.json"
@@ -204,6 +208,8 @@ class Telemetry:
         st.setdefault("last_sent", None)
         st.setdefault("crashes", {})          # {kenmerk: {soort, waar, plek, n, versie}} tot het volgende seintje
         st.setdefault("run", None)            # {versie, beat}: draait nu; weg = netjes afgesloten
+        st.setdefault("reports", {})          # 🧑 eigen meldingen: {nummer: {soort, tekst, t, status, opgelost_in, reactie, …}}
+        st.setdefault("last_status", 0)
         return st
 
     def _save(self):
@@ -359,9 +365,100 @@ class Telemetry:
             raise ValueError("Melding te groot")
         with self.lock:
             self._enqueue("melding", raw)
+            # 🧑 terugkoppeling: onthouden welke meldingen van deze computer komen (lokaal, korte tekst)
+            first = (str(body.get("tekst") or "").strip().splitlines() or [""])[0]
+            self.st["reports"][nummer] = {"soort": body.get("soort"), "tekst": first[:120], "t": data["t"],
+                                          "status": "nieuw", "opgelost_in": None, "reactie": None, "bijgewerkt": None,
+                                          "nieuw": False, "na_update": False}
+            if len(self.st["reports"]) > REPORTS_KEEP:
+                for k in sorted(self.st["reports"], key=lambda k: self.st["reports"][k].get("t") or 0)[:-REPORTS_KEEP]:
+                    del self.st["reports"][k]
+            self._save()
         self.retry_at = 0.0
         self.wake.set()
+        self._reports_changed()
         return nummer
+
+    # ---- terugkoppeling op eigen meldingen
+    def reports_public(self):
+        """Voor de UI: eigen meldingen, nieuwste eerst, plus hoeveel er een nieuwe status hebben."""
+        with self.lock:
+            rows = [dict(v, nummer=k) for k, v in (self.st.get("reports") or {}).items()]
+        rows.sort(key=lambda r: -(r.get("t") or 0))
+        return {"type": "meldingen", "meldingen": rows, "nieuw": sum(1 for r in rows if r.get("nieuw")),
+                "checked": self.st.get("last_status") or None}
+
+    def _reports_changed(self):
+        try:
+            self.on_change(self.reports_public())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def reports_seen(self, nummers=None, update=None):
+        """`nummers` = gezien in *Mijn meldingen* (None = alle); `update` = de melding *opgelost in deze versie*
+        is getoond."""
+        with self.lock:
+            reps = self.st.get("reports") or {}
+            for k in (reps if nummers is None else nummers):
+                if k in reps:
+                    reps[k]["nieuw"] = False
+            for k in update or []:
+                if k in reps:
+                    reps[k]["na_update"] = True
+            self._save()
+        self._reports_changed()
+        return self.reports_public()
+
+    def _to_check(self):
+        grens = time.time() - REPORT_FINAL_DAYS * 86400
+        return [k for k, v in (self.st.get("reports") or {}).items()
+                if v.get("status") not in ("opgelost", "nvt") or (v.get("bijgewerkt") or v.get("t") or 0) > grens]
+
+    def check_reports(self, force=False):
+        """Status van eigen meldingen ophalen (één keer per dag). Alleen nummers van deze installatie; de Worker
+        geeft alleen meldingen terug die met dezelfde id zijn verstuurd."""
+        if not self.can_report():
+            return False
+        with self.lock:
+            nrs = self._to_check()
+            if not nrs or (not force and time.time() - (self.st.get("last_status") or 0) < STATUS_EVERY):
+                return False
+            if self._has_reports():
+                return False          # eerst de melding zelf versturen
+            body = json.dumps({"id": self.st["id"], "nummers": nrs[:50]}).encode()
+        try:
+            res = json.loads(self._post("/v1/melding/status", body, "application/json", raw=True) or b"{}")
+        except urllib.error.HTTPError as e:
+            if e.code == 404:          # oude Worker zonder terugkoppeling: morgen weer
+                with self.lock:
+                    self.st["last_status"] = int(time.time())
+                    self._save()
+            return False
+        except (urllib.error.URLError, OSError, ValueError):
+            return False
+        changed = []
+        with self.lock:
+            reps = self.st.get("reports") or {}
+            for m in res.get("meldingen") or []:
+                r = reps.get(m.get("nummer"))
+                if not r:
+                    continue
+                st = m.get("status") if m.get("status") in REPORT_STATUSES else "nieuw"
+                new = {"status": st, "opgelost_in": (str(m["opgelost_in"])[:20] if m.get("opgelost_in") else None),
+                       "reactie": (str(m["reactie"])[:1000] if m.get("reactie") else None)}
+                if any(r.get(k) != v for k, v in new.items()):
+                    r.update(new, bijgewerkt=m.get("bijgewerkt") or int(time.time()), nieuw=True)
+                    changed.append((m["nummer"], r))
+            self.st["last_status"] = int(time.time())
+            self._save()
+        for nr, r in changed:
+            label = {"bekeken": "bekeken", "gepland": "gepland",
+                     "opgelost": "opgelost" + (f" in {r['opgelost_in']}" if r.get("opgelost_in") else ""),
+                     "nvt": "afgesloten", "nieuw": "weer open"}[r["status"]]
+            self.log(f"{'Idee' if r.get('soort') == 'idee' else 'Melding'} {nr} is {label} door de makers"
+                     + (" (met reactie)" if r.get("reactie") else ""), "systeem")
+        self._reports_changed()
+        return bool(changed)
 
     def _has_reports(self):
         return any("-melding-" in os.path.basename(p) for p in self._queue())
@@ -407,15 +504,15 @@ class Telemetry:
                 pass
 
     # ---- versturen
-    def _post(self, path, data, ctype, headers=None):
+    def _post(self, path, data, ctype, headers=None, raw=False):
         url = self._url() + path
         req = urllib.request.Request(url, data=data, method="POST", headers={
             "Content-Type": ctype, "Authorization": "Bearer " + self._token(),
             "User-Agent": "PTZControl/" + str(self.version_fn() or "onbekend"), **(headers or {})})
         ctx = _ssl() if url.startswith("https://") else None
         with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as r:
-            r.read()
-            return r.status
+            out = r.read()
+            return out if raw else r.status
 
     def flush(self):
         """Wachtrij versturen, oudste eerst; stopt bij de eerste fout (later opnieuw)."""
@@ -615,6 +712,7 @@ class Telemetry:
         if report is not None:
             if report and now >= self.retry_at:
                 self.flush()
+            self.check_reports()
             return
         with self.lock:
             self.st["minutes"] = float(self.st.get("minutes") or 0) + dt / 60.0
@@ -636,6 +734,7 @@ class Telemetry:
             self._save()
         if now >= self.retry_at:
             self.flush()
+        self.check_reports()
 
     def send_now(self):
         """Seintje + meetlog (als er niet gevolgd wordt) + wachtrij meteen versturen (tests; niet in de UI)."""

@@ -130,6 +130,19 @@ with sync_playwright() as p:
     pg.evaluate("rpOpen('idee')"); pg.wait_for_timeout(600)
     pg.check("#rpTopics input[value=volgen]"); pg.fill("#rpText", "Na het oproepen van een preset vanzelf de spreker gaan volgen.")
     pg.locator("#dlgReport").screenshot(path=f"{OUT}/idee-voorstellen.png"); pg.click("#rpCancel")
+    pg.evaluate("""() => { const t = Math.floor(Date.now() / 1000), d = 86400;   // 🧑 Mijn meldingen (status nagebootst: geen Worker)
+      window.__mine = { meldingen: [
+        { nummer: "PTZ-7K3QX2", soort: "probleem", tekst: "Camera 2 draait door na loslaten van de stick", t: t - 7 * d, status: "opgelost", opgelost_in: "v1.0.60", reactie: "Dank je! Lag aan Zachte beweging bij loslaten.", nieuw: true, na_update: false },
+        { nummer: "PTZ-M2RT8A", soort: "idee", tekst: "Presets groeperen per dienst", t: t - 2 * d, status: "gepland", reactie: "Goed idee, komt in een van de volgende versies.", nieuw: true },
+        { nummer: "PTZ-H9WNB4", soort: "probleem", tekst: "Liederenvenster valt soms achter YouTube", t: t - d, status: "bekeken" },
+        { nummer: "PTZ-Q5ZKC7", soort: "idee", tekst: "Sneltoets om alle camera's naar home te sturen", t: t - 3600, status: "nieuw" } ], nieuw: 2, checked: t - 1800 };
+      mineUpdate(window.__mine); mineRender(); $("#dlgMine").showModal(); }""")
+    pg.wait_for_timeout(300); pg.locator("#dlgMine").screenshot(path=f"{OUT}/mijn-meldingen.png"); pg.click("#mineClose")
+    pg.evaluate("upd = { mode: 'release', available: true, can_install: true, current: 'v1.0.58', latest: 'v1.0.60', notes: ['Camera stopt direct bij loslaten van de stick', 'Liederenvenster blijft boven'] }; lsSet('updDismiss', ''); updRender()")
+    pg.wait_for_timeout(300); pg.locator("#updNote").screenshot(path=f"{OUT}/update-opgelost.png")
+    pg.evaluate("upd = { mode: 'release', available: false, current: 'v1.0.60' }; updRender()")
+    pg.wait_for_timeout(300); pg.locator("#mineFixed").screenshot(path=f"{OUT}/melding-opgelost.png")
+    pg.evaluate("mineUpdate({ meldingen: [], nieuw: 0 }); upd = { mode: 'off' }; updRender()")
     pg.click("#btnPad"); pg.click("#btnOsd"); pg.wait_for_timeout(300)   # 🖥 OSD-menu (status nagebootst: demo-camera's bestaan niet)
     pg.evaluate("osdOpen = {[osdCamId]: true}; osdRender(); renderTabs(); renderPresets()")
     pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/osd-menu.png")

@@ -2752,6 +2752,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {**LD.snapshot(), "config": _liederen.public_cfg(_liederen_cfg())})
         if u.path == "/api/telemetrie":
             return self._send(200, TEL.public())
+        if u.path == "/api/meldingen":            # 🧑 eigen meldingen + status van de makers (terugkoppeling)
+            return self._send(200, TEL.reports_public())
         if u.path == "/api/melding/voorbeeld":     # 🧑 wat er verstuurd zou worden (alleen bij bedienrecht)
             if not self._authorized():
                 return self._send(403, {"error": "Pincode nodig", "need_pin": True})
@@ -3098,6 +3100,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "nummer": TEL.report(report_body(body))})
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
+        if u.path == "/api/meldingen/gezien":     # niet gelogd (zie describe_request)
+            nrs = body.get("nummers")
+            upd = body.get("update")
+            return self._send(200, {"ok": True, **TEL.reports_seen(
+                [str(n) for n in nrs] if isinstance(nrs, list) else ([] if isinstance(upd, list) else None),
+                [str(n) for n in upd] if isinstance(upd, list) else None)})
 
         if u.path == "/api/midi/fake_press" and _midi.FAKE:   # alleen met PTZ_MIDI_FAKE (tests)
             if "fader" in body:

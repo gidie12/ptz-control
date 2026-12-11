@@ -28,6 +28,7 @@ def check(name, cond):
 
 GOT = []
 MODE = {"code": 200}
+STATUS = {}      # nep-Worker: status van meldingen voor /v1/melding/status
 
 
 class H(BaseHTTPRequestHandler):
@@ -35,9 +36,13 @@ class H(BaseHTTPRequestHandler):
         data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         GOT.append((self.path, {k.lower(): v for k, v in self.headers.items()}, data))
         code = MODE["code"] if self.headers.get("Authorization") == "Bearer geheim" else 401
+        out = b"{}"
+        if self.path == "/v1/melding/status" and code == 200:
+            nrs = json.loads(data or b"{}").get("nummers") or []
+            out = json.dumps({"ok": True, "meldingen": [dict(STATUS[n], nummer=n) for n in nrs if n in STATUS]}).encode()
         self.send_response(code)
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(out)
 
     def log_message(self, *a):
         pass
@@ -256,7 +261,7 @@ t6.tick()
 got = [json.loads(g[2]) for g in GOT[n:] if g[0] == "/v1/melding"]
 check("melding verstuurd naar /v1/melding (statistiek uit, geen seintje)",
       len(got) == 1 and got[0]["nummer"] == nr and got[0]["soort"] == "idee" and got[0]["versie"] == "v4"
-      and not [g for g in GOT[n:] if g[0] != "/v1/melding"])
+      and not [g for g in GOT[n:] if g[0] not in ("/v1/melding", "/v1/melding/status")])
 MODE["code"] = 503
 nr2 = t6.report({"soort": "probleem", "tekst": "x y z", "bijlagen": {"log": "a"}})
 t6.tick()
@@ -272,6 +277,40 @@ try:
     check("te grote melding geweigerd", False)
 except ValueError:
     check("te grote melding geweigerd", True)
+
+# 13. 🧑 terugkoppeling: status van eigen meldingen ophalen (één keer per dag), groen getal, na de update één keer
+rp = t6.reports_public()
+check("eigen meldingen onthouden (te grote niet)", [m["nummer"] for m in rp["meldingen"]] == [nr2, nr] or
+      sorted(m["nummer"] for m in rp["meldingen"]) == sorted([nr, nr2]))
+check("korte tekst, status nieuw", all(m["status"] == "nieuw" and not m["nieuw"] for m in rp["meldingen"])
+      and any(m["tekst"] == "Inzoomen op de spreker" for m in rp["meldingen"]))
+STATUS[nr] = {"status": "opgelost", "opgelost_in": "v4.1.0", "reactie": "Dank je!", "bijgewerkt": 123}
+STATUS[nr2] = {"status": "bekeken", "opgelost_in": None, "reactie": None}
+n = len(GOT)
+check("status opgehaald", t6.check_reports(force=True))
+req = [json.loads(g[2]) for g in GOT[n:] if g[0] == "/v1/melding/status"]
+check("vraag bevat alleen id + nummers", len(req) == 1 and set(req[0]) == {"id", "nummers"} and set(req[0]["nummers"]) == {nr, nr2})
+rp = {m["nummer"]: m for m in t6.reports_public()["meldingen"]}
+check("opgelost in v4.1.0 + reactie, nieuw", rp[nr]["status"] == "opgelost" and rp[nr]["opgelost_in"] == "v4.1.0"
+      and rp[nr]["reactie"] == "Dank je!" and rp[nr]["nieuw"] and t6.reports_public()["nieuw"] == 2)
+n = len(GOT)
+check("niet vaker dan één keer per dag", not t6.check_reports() and not [g for g in GOT[n:] if g[0] == "/v1/melding/status"])
+check("zelfde status opnieuw = geen wijziging", not t6.check_reports(force=True))
+t6.reports_seen([], [nr])
+rp = {m["nummer"]: m for m in t6.reports_public()["meldingen"]}
+check("na de update getoond: alleen die, groen getal blijft", rp[nr]["na_update"] and not rp[nr2]["na_update"] and rp[nr]["nieuw"])
+t6.reports_seen()
+check("gezien: groen getal weg", t6.reports_public()["nieuw"] == 0)
+t7 = TM.Telemetry(D4, lambda: "v4", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+check("bewaard na herstart", {m["nummer"] for m in t7.reports_public()["meldingen"]} == {nr, nr2}
+      and t7.reports_public()["meldingen"][0].get("na_update") is not None)
+MODE["code"] = 404
+t7.st["last_status"] = 0
+check("oude Worker (404): niets mis, morgen weer", not t7.check_reports() and t7.st["last_status"] > 0)
+MODE["code"] = 200
+for i in range(TM.REPORTS_KEEP + 3):
+    t7.report({"soort": "idee", "tekst": f"idee {i}", "bijlagen": {}})
+check("hooguit %d onthouden" % TM.REPORTS_KEEP, len(t7.reports_public()["meldingen"]) == TM.REPORTS_KEEP)
 
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")
