@@ -121,7 +121,7 @@ with sync_playwright() as p:
     pg.locator("#dlgSongs").evaluate("d => d.scrollTop = 99999"); pg.wait_for_timeout(200); pg.screenshot(path=f"{OUT}/voordienst-app.png"); pg.click("#songsClose")
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnAccess"); pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/toegang.png"); pg.click("#acClose")
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnStats"); pg.wait_for_timeout(400)   # 🧑 statistiek (status nagebootst: geen Worker)
-    pg.evaluate("stats = {...stats, enabled: true, available: true, active: true}; statsRender()")
+    pg.evaluate("stats = {...stats, enabled: true, available: true, active: true, off_env: false}; statsRender()")
     pg.wait_for_timeout(200); pg.locator("#dlgStats").screenshot(path=f"{OUT}/statistiek.png"); pg.click("#stClose")
     pg.click("#btnPad"); pg.click("#btnOsd"); pg.wait_for_timeout(300)   # 🖥 OSD-menu (status nagebootst: demo-camera's bestaan niet)
     pg.evaluate("osdOpen = {[osdCamId]: true}; osdRender(); renderTabs(); renderPresets()")

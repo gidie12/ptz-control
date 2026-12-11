@@ -1809,17 +1809,7 @@
 </dialog>
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
-  <p class="small">PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het volgen per versie beter wordt,
-    hoe vaak de app gebruikt wordt en welke fouten er voorkomen.</p>
-  <div class="bsec">
-    <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stOn"> Anonieme statistiek versturen</label>
-    <div class="small muted" id="stNote" style="margin-top:6px"></div>
-  </div>
-  <div class="small muted"><b>Wat er gaat:</b> één keer per dag versie, Windows/Mac, aantal camera's, hoe lang de app aanstond en welke functies aan staan,
-    hoeveel fouten er waren per soort (bijv. camera niet bereikbaar), fouten in de app zelf (alleen waar in de code, niet de foutmelding)
-    en of de app onverwacht stopte;
-    per keer volgen hoe goed het ging en de afstelling; het meetlog van het volgen (posities en snelheden, de camera's heten <i>Camera 1, 2, 3</i>).
-    <b>Nooit:</b> beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Uitzetten wist ook wat nog klaarstond.</div>
+  <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="stOn"> Anonieme statistiek versturen</label>
   <div class="actions"><span></span><button class="primary" id="stClose">Sluiten</button></div>
 </dialog>
 <dialog id="dlgCap">
@@ -5855,12 +5845,9 @@ async function statsLoad() {
   try { stats = await (await fetch("/api/telemetrie", { cache: "no-store" })).json(); } catch (e) { stats = null; }
 }
 function statsRender() {
-  if (!stats) { $("#stNote").textContent = "Deze server kent de statistiek nog niet (herstart PTZ Control)."; return; }
-  $("#stOn").checked = !!stats.enabled && !!stats.available && !stats.off_env;
-  $("#stOn").disabled = viewOnly() || !stats.available || stats.off_env;
-  $("#stNote").textContent = stats.off_env ? "Uitgezet op deze computer (PTZ_TELEMETRIE=0)."
-    : !stats.available ? "Niet beschikbaar in deze versie: er wordt niets verstuurd."
-    : stats.enabled ? "Staat aan." : "Staat uit: er wordt niets verstuurd.";
+  const on = !!stats && !!stats.enabled && !!stats.available && !stats.off_env;
+  $("#stOn").checked = on;
+  $("#stOn").disabled = !stats || viewOnly() || !stats.available || stats.off_env;
 }
 async function statsSave(part) {
   const j = await post("/api/telemetrie/config", part);
