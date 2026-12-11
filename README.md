@@ -237,7 +237,7 @@ Namen gaan nooit mee: camera's worden *Camera 1, 2, 3*, andere apparaten *Appara
 <img src="docs/screenshots/probleem-melden.png" width="420" alt="Probleem melden"> <img src="docs/screenshots/idee-voorstellen.png" width="420" alt="Idee voorstellen">
 
 ### Mijn meldingen: wat is ermee gedaan?
-Onder **Menu → Hulp → Mijn meldingen** zie je de meldingen en ideeën die vanaf deze computer zijn verstuurd, met wat de makers ermee deden: **Nieuw**, **Bekeken**, **Gepland**, **Opgelost in v1.0.x** of **Afgesloten**, soms met een korte reactie. De app haalt dat één keer per dag op en stuurt daarvoor alleen de meldingsnummers en het willekeurige installatienummer mee; andere computers kunnen jouw meldingen niet zien. Een groen getal in het menu betekent dat er een nieuwe status is.
+Onder **Menu → Hulp → Mijn meldingen** zie je de meldingen en ideeën die vanaf deze computer zijn verstuurd, met wat de makers ermee deden: **Nieuw**, **Bekeken**, **Gepland**, **Opgelost in v1.0.x** of **Afgesloten**, soms met een korte reactie. De app haalt dat elk uur op, en meteen als je het venster opent. Hij stuurt daarvoor alleen de meldingsnummers en het willekeurige installatienummer mee; andere computers kunnen jouw meldingen niet zien. Meldingen die je met een eerdere versie hebt verstuurd, komen er de eerste keer vanzelf bij. Met het prullenbakje (of *Afgehandelde verwijderen*) haal je meldingen uit de lijst; bij de makers blijven ze bestaan. Een groen getal in het menu betekent dat er een nieuwe status is.
 
 Is je melding opgelost in een nieuwe versie, dan staat dat ook in de **updatemelding** rechtsonder (*Hierin opgelost: jouw melding PTZ-…*). Na het bijwerken zegt de app één keer *Je melding is opgelost in deze versie*.
 

@@ -416,6 +416,9 @@ def describe_request(path, body, code, resp):
     elif path == "/api/telemetrie/config":
         on = (resp or {}).get("enabled") if isinstance(resp, dict) else None
         msg = "Statistiek " + ("aangezet" if on else "uitgezet" if on is False else "instellen")
+    elif path == "/api/meldingen/verwijder":
+        n = (resp or {}).get("verwijderd") if isinstance(resp, dict) else None
+        msg = "Meldingen uit de lijst gehaald" + (f" ({n})" if n else "")
     elif path == "/api/melding":
         nr = (resp or {}).get("nummer") if isinstance(resp, dict) else None
         msg = ("Probleem gemeld" if body.get("soort") == "probleem" else "Idee voorgesteld") + (f" ({nr})" if nr else "")
@@ -585,6 +588,9 @@ def report_attachments(want):
                                           "functies": info.get("functies"), "profielen": info.get("profielen"),
                                           "workspaces": info.get("workspaces")}, ensure_ascii=False, indent=1)
     return out
+
+
+REPORTS_DEL_MAX = 100
 
 
 def report_body(body):
@@ -3100,6 +3106,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "nummer": TEL.report(report_body(body))})
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
+        if u.path == "/api/meldingen/verwijder":  # 🧑 alleen uit de eigen lijst; bij de makers blijven ze staan
+            nrs = body.get("nummers")
+            if not isinstance(nrs, list) or not nrs:
+                return self._send(400, {"error": "Geen meldingen gekozen"})
+            gone = TEL.reports_delete([str(n) for n in nrs][:REPORTS_DEL_MAX])
+            return self._send(200, {"ok": True, "verwijderd": len(gone), **TEL.reports_public()})
+        if u.path == "/api/meldingen/vernieuwen":  # bij het openen van Mijn meldingen (niet gelogd)
+            return self._send(200, {"ok": True, **TEL.refresh_reports()})
         if u.path == "/api/meldingen/gezien":     # niet gelogd (zie describe_request)
             nrs = body.get("nummers")
             upd = body.get("update")

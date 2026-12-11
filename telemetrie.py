@@ -52,7 +52,8 @@ REPORT_MAX = 2 * 1024 * 1024    # een melding (met bijlagen) hooguit zo groot
 QUEUE_MAX = 200 * 1024 * 1024   # wachtrij nooit groter dan dit (oudste eerst weg)
 TIMEOUT = 30
 RETRY = 300                 # s wachten na een mislukte verzending
-STATUS_EVERY = int(os.environ.get("PTZ_MELDING_STATUS_S", 24 * 3600))   # s tussen twee keer de status van eigen meldingen ophalen
+STATUS_EVERY = int(os.environ.get("PTZ_MELDING_STATUS_S", 3600))   # 🧑 s tussen twee keer de status van eigen meldingen ophalen (elk uur)
+STATUS_MIN = 60             # s: bij het openen van *Mijn meldingen* hooguit zo vaak extra ophalen
 REPORTS_KEEP = 50           # zoveel eigen meldingen onthouden (alleen nummer, eerste regel tekst en de status)
 REPORT_FINAL_DAYS = 60      # opgelost / n.v.t. langer dan dit geleden: niet meer opvragen
 REPORT_STATUSES = ("nieuw", "bekeken", "gepland", "opgelost", "nvt")
@@ -210,6 +211,8 @@ class Telemetry:
         st.setdefault("run", None)            # {versie, beat}: draait nu; weg = netjes afgesloten
         st.setdefault("reports", {})          # 🧑 eigen meldingen: {nummer: {soort, tekst, t, status, opgelost_in, reactie, …}}
         st.setdefault("last_status", 0)
+        st.setdefault("reports_all", False)   # 🧑 één keer alle meldingen van deze installatie opgehaald (ook van vóór v1.0.59)
+        st.setdefault("reports_hidden", [])   # zelf uit de lijst gehaald: niet opnieuw toevoegen
         return st
 
     def _save(self):
@@ -370,9 +373,7 @@ class Telemetry:
             self.st["reports"][nummer] = {"soort": body.get("soort"), "tekst": first[:120], "t": data["t"],
                                           "status": "nieuw", "opgelost_in": None, "reactie": None, "bijgewerkt": None,
                                           "nieuw": False, "na_update": False}
-            if len(self.st["reports"]) > REPORTS_KEEP:
-                for k in sorted(self.st["reports"], key=lambda k: self.st["reports"][k].get("t") or 0)[:-REPORTS_KEEP]:
-                    del self.st["reports"][k]
+            self._trim_reports()
             self._save()
         self.retry_at = 0.0
         self.wake.set()
@@ -398,7 +399,7 @@ class Telemetry:
         """`nummers` = gezien in *Mijn meldingen* (None = alle); `update` = de melding *opgelost in deze versie*
         is getoond."""
         with self.lock:
-            reps = self.st.get("reports") or {}
+            reps = self.st.setdefault("reports", {})
             for k in (reps if nummers is None else nummers):
                 if k in reps:
                     reps[k]["nieuw"] = False
@@ -409,23 +410,51 @@ class Telemetry:
         self._reports_changed()
         return self.reports_public()
 
+    def _trim_reports(self):
+        reps = self.st.setdefault("reports", {})
+        if len(reps) > REPORTS_KEEP:
+            for k in sorted(reps, key=lambda k: reps[k].get("t") or 0)[:-REPORTS_KEEP]:
+                del reps[k]
+
+    def reports_delete(self, nummers):
+        """Uit de lijst *Mijn meldingen* halen (alleen op deze computer; bij de makers blijft de melding staan)."""
+        with self.lock:
+            reps = self.st.setdefault("reports", {})
+            gone = [k for k in nummers if k in reps]
+            for k in gone:
+                del reps[k]
+            self.st["reports_hidden"] = (list(self.st.get("reports_hidden") or []) + gone)[-200:]
+            self._save()
+        self._reports_changed()
+        return gone
+
     def _to_check(self):
         grens = time.time() - REPORT_FINAL_DAYS * 86400
         return [k for k, v in (self.st.get("reports") or {}).items()
                 if v.get("status") not in ("opgelost", "nvt") or (v.get("bijgewerkt") or v.get("t") or 0) > grens]
 
+    def refresh_reports(self):
+        """Vanuit *Mijn meldingen*: meteen ophalen, maar hooguit eens per minuut."""
+        if time.time() - (self.st.get("last_status") or 0) >= STATUS_MIN:
+            self.check_reports(force=True)
+        return self.reports_public()
+
     def check_reports(self, force=False):
-        """Status van eigen meldingen ophalen (één keer per dag). Alleen nummers van deze installatie; de Worker
+        """Status van eigen meldingen ophalen (elk uur). Alleen nummers van deze installatie; de Worker
         geeft alleen meldingen terug die met dezelfde id zijn verstuurd."""
         if not self.can_report():
             return False
         with self.lock:
             nrs = self._to_check()
-            if not nrs or (not force and time.time() - (self.st.get("last_status") or 0) < STATUS_EVERY):
+            alle = not self.st.get("reports_all")
+            if not (nrs or alle) or (not force and time.time() - (self.st.get("last_status") or 0) < STATUS_EVERY):
                 return False
             if self._has_reports():
                 return False          # eerst de melding zelf versturen
-            body = json.dumps({"id": self.st["id"], "nummers": nrs[:50]}).encode()
+            req = {"id": self.st["id"], "nummers": nrs[:50]}
+            if alle:
+                req["alle"] = True    # ook meldingen die deze app niet kent (verstuurd met v1.0.58)
+            body = json.dumps(req).encode()
         try:
             res = json.loads(self._post("/v1/melding/status", body, "application/json", raw=True) or b"{}")
         except urllib.error.HTTPError as e:
@@ -438,9 +467,16 @@ class Telemetry:
             return False
         changed = []
         with self.lock:
-            reps = self.st.get("reports") or {}
+            reps = self.st.setdefault("reports", {})
+            hidden = set(self.st.get("reports_hidden") or [])
             for m in res.get("meldingen") or []:
-                r = reps.get(m.get("nummer"))
+                nr = str(m.get("nummer") or "")
+                if nr not in reps and res.get("alle") and m.get("soort") in ("probleem", "idee") \
+                        and nr not in hidden and re.match(r"^PTZ-[A-Z0-9]{6}$", nr):
+                    reps[nr] = {"soort": m["soort"], "tekst": str(m.get("tekst") or "")[:120], "t": int(m.get("t") or 0),
+                                "status": "nieuw", "opgelost_in": None, "reactie": None, "bijgewerkt": None,
+                                "nieuw": False, "na_update": False}
+                r = reps.get(nr)
                 if not r:
                     continue
                 st = m.get("status") if m.get("status") in REPORT_STATUSES else "nieuw"
@@ -450,6 +486,9 @@ class Telemetry:
                     r.update(new, bijgewerkt=m.get("bijgewerkt") or int(time.time()), nieuw=True)
                     changed.append((m["nummer"], r))
             self.st["last_status"] = int(time.time())
+            if res.get("alle"):
+                self.st["reports_all"] = True      # oude Worker kent `alle` niet: morgen opnieuw proberen
+            self._trim_reports()
             self._save()
         for nr, r in changed:
             label = {"bekeken": "bekeken", "gepland": "gepland",

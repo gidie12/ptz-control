@@ -38,8 +38,12 @@ class H(BaseHTTPRequestHandler):
         code = MODE["code"] if self.headers.get("Authorization") == "Bearer geheim" else 401
         out = b"{}"
         if self.path == "/v1/melding/status" and code == 200:
-            nrs = json.loads(data or b"{}").get("nummers") or []
-            out = json.dumps({"ok": True, "meldingen": [dict(STATUS[n], nummer=n) for n in nrs if n in STATUS]}).encode()
+            q = json.loads(data or b"{}")
+            nrs = q.get("nummers") or []
+            if q.get("alle") and MODE.get("alle", True):   # nieuwe Worker: alle meldingen van deze installatie
+                out = json.dumps({"ok": True, "alle": True, "meldingen": [dict(v, nummer=n) for n, v in STATUS.items()]}).encode()
+            else:
+                out = json.dumps({"ok": True, "meldingen": [dict(STATUS[n], nummer=n) for n in nrs if n in STATUS]}).encode()
         self.send_response(code)
         self.end_headers()
         self.wfile.write(out)
@@ -289,7 +293,10 @@ STATUS[nr2] = {"status": "bekeken", "opgelost_in": None, "reactie": None}
 n = len(GOT)
 check("status opgehaald", t6.check_reports(force=True))
 req = [json.loads(g[2]) for g in GOT[n:] if g[0] == "/v1/melding/status"]
-check("vraag bevat alleen id + nummers", len(req) == 1 and set(req[0]) == {"id", "nummers"} and set(req[0]["nummers"]) == {nr, nr2})
+allreq = [json.loads(g[2]) for g in GOT if g[0] == "/v1/melding/status"]
+check("eerste vraag met alle (oude meldingen ophalen), daarna alleen id + nummers",
+      allreq[0].get("alle") is True and t6.st["reports_all"] and len(req) == 1 and set(req[0]) == {"id", "nummers"}
+      and set(req[0]["nummers"]) == {nr, nr2})
 rp = {m["nummer"]: m for m in t6.reports_public()["meldingen"]}
 check("opgelost in v4.1.0 + reactie, nieuw", rp[nr]["status"] == "opgelost" and rp[nr]["opgelost_in"] == "v4.1.0"
       and rp[nr]["reactie"] == "Dank je!" and rp[nr]["nieuw"] and t6.reports_public()["nieuw"] == 2)
@@ -311,6 +318,28 @@ MODE["code"] = 200
 for i in range(TM.REPORTS_KEEP + 3):
     t7.report({"soort": "idee", "tekst": f"idee {i}", "bijlagen": {}})
 check("hooguit %d onthouden" % TM.REPORTS_KEEP, len(t7.reports_public()["meldingen"]) == TM.REPORTS_KEEP)
+
+# 14. 🧑 meldingen uit een vorige versie (v1.0.58, nog niet onthouden) ophalen; zelf verwijderen
+D5 = tempfile.mkdtemp()
+t8 = TM.Telemetry(D5, lambda: "v4", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+STATUS.clear()
+STATUS["PTZ-OUD001"] = {"status": "opgelost", "opgelost_in": "v1.0.60", "reactie": "Opgelost!", "soort": "probleem", "tekst": "Camera draait door", "t": 100}
+STATUS["PTZ-OUD002"] = {"status": "nieuw", "soort": "idee", "tekst": "Presets per dienst", "t": 200}
+STATUS["fout"] = {"status": "nieuw", "soort": "idee", "tekst": "x", "t": 1}
+MODE["alle"] = False
+check("oude Worker kent alle niet: niets, morgen weer", not t8.check_reports(force=True) and not t8.st["reports_all"]
+      and not t8.reports_public()["meldingen"])
+MODE["alle"] = True
+check("oude meldingen opgehaald (ook zonder eigen lijst)", t8.check_reports(force=True) and t8.st["reports_all"])
+rp = {m["nummer"]: m for m in t8.reports_public()["meldingen"]}
+check("met tekst, soort en status; ongeldig nummer genegeerd", set(rp) == {"PTZ-OUD001", "PTZ-OUD002"}
+      and rp["PTZ-OUD001"]["tekst"] == "Camera draait door" and rp["PTZ-OUD001"]["status"] == "opgelost"
+      and rp["PTZ-OUD001"]["nieuw"] and rp["PTZ-OUD002"]["soort"] == "idee" and not rp["PTZ-OUD002"]["nieuw"])
+check("verwijderen uit de lijst", t8.reports_delete(["PTZ-OUD001", "PTZ-ONBEKEND"]) == ["PTZ-OUD001"]
+      and {m["nummer"] for m in t8.reports_public()["meldingen"]} == {"PTZ-OUD002"})
+t8.st["reports_all"] = False
+t8.check_reports(force=True)
+check("verwijderde melding komt niet terug", {m["nummer"] for m in t8.reports_public()["meldingen"]} == {"PTZ-OUD002"})
 
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")
