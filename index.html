@@ -1204,6 +1204,8 @@
   .mrow .mt span { color: var(--muted); font-size: 12px; }
   .mrow .mt code { font: 12px ui-monospace, Menlo, monospace; }
   .mrow .mr { margin-top: 8px; background: var(--panel2); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-wrap; }
+  .mrow .mdel { flex: none; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  body.viewonly .mrow .mdel, body.viewonly #mineClear { display: none !important; }
   .mrow .mnew { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
   .mst { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--panel2); color: var(--muted); }
   .mst.bekeken { background: var(--warnbg); color: var(--warntxt); }
@@ -1907,9 +1909,9 @@
 </dialog>
 <dialog id="dlgMine" class="rpdlg">
   <h3><svg class="ic" data-i="inbox" aria-hidden="true"><use href="#i-inbox"/></svg> Mijn meldingen</h3>
-  <p class="small muted" style="margin:0 0 12px">Meldingen en ideeën die vanaf deze computer zijn verstuurd. De status van de makers wordt één keer per dag opgehaald.</p>
+  <p class="small muted" style="margin:0 0 12px">Meldingen en ideeën die vanaf deze computer zijn verstuurd. De status van de makers wordt elk uur opgehaald, en meteen als je dit venster opent. Verwijderen haalt een melding alleen uit deze lijst; bij de makers blijft hij bestaan.</p>
   <div id="mineList"></div>
-  <div class="actions"><span class="small muted" id="mineChecked"></span><button class="primary" id="mineClose">Sluiten</button></div>
+  <div class="actions"><span class="small muted" id="mineChecked"></span><span style="display:flex;gap:8px"><button class="icon" id="mineClear" hidden><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg> Afgehandelde verwijderen</button><button class="primary" id="mineClose">Sluiten</button></span></div>
 </dialog>
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
@@ -5970,7 +5972,7 @@ async function statsSave(part) {
   if (j && j.ok) { stats = j; statsRender(); } else if (j && !j.need_pin) { toast(j?.error || "Opslaan mislukt"); statsRender(); }
 }
 /* ================= 🧑 Mijn meldingen (terugkoppeling van de makers) =================
-   telemetrie.py haalt één keer per dag de status van de eigen meldingen op (SSE "meldingen"). Groen getal = nieuwe status.
+   telemetrie.py haalt elk uur (en bij het openen van het venster) de status van de eigen meldingen op (SSE "meldingen"). Groen getal = nieuwe status.
    Opgelost in een versie die nog komt → regel in de updatemelding; in deze of een eerdere versie → één keer #mineFixed. */
 let mine = { meldingen: [], nieuw: 0 };
 const MINE_ST = { nieuw: "Nieuw", bekeken: "Bekeken", gepland: "Gepland", opgelost: "Opgelost", nvt: "Afgesloten" };
@@ -5997,16 +5999,19 @@ function mineRow(m) {
   const d = m.t ? new Date(m.t * 1000).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "";
   return `<div class="mrow${m.status === "opgelost" ? " fixed" : ""}"><div class="mh">${ic(idee ? "bulb" : "flag")}
     <div class="mt"><b>${esc(m.tekst || (idee ? "Idee" : "Probleem"))}</b><span>${idee ? "Idee" : "Probleem"} · ${d} · <code>${esc(m.nummer)}</code></span></div>
-    ${m.nieuw ? '<span class="mnew" title="Nieuwe status"></span>' : ""}<span class="mst ${esc(m.status || "nieuw")}">${st}${m.status === "opgelost" && m.opgelost_in ? " in " + esc(m.opgelost_in) : ""}</span></div>
+    ${m.nieuw ? '<span class="mnew" title="Nieuwe status"></span>' : ""}<span class="mst ${esc(m.status || "nieuw")}">${st}${m.status === "opgelost" && m.opgelost_in ? " in " + esc(m.opgelost_in) : ""}</span>
+    <button class="icon mdel" data-nr="${esc(m.nummer)}" aria-label="Melding ${esc(m.nummer)} uit de lijst verwijderen" title="Uit de lijst verwijderen">${ic("trash")}</button></div>
     ${m.reactie ? `<div class="mr"><b>Reactie van de makers:</b> ${esc(m.reactie)}</div>` : ""}</div>`;
 }
 function mineRender() {
   $("#mineList").innerHTML = mine.meldingen.length ? mine.meldingen.map(mineRow).join("")
     : `<p class="muted" style="margin:0">Nog niets verstuurd vanaf deze computer. Gebruik Probleem melden of Idee voorstellen in dit menu.</p>`;
+  $("#mineClear").hidden = !mine.meldingen.some(m => m.status === "opgelost" || m.status === "nvt");
   $("#mineChecked").textContent = mine.checked ? "Bijgewerkt: " + new Date(mine.checked * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
 }
 async function mineOpen() {
   await mineLoad(); mineRender(); $("#dlgMine").showModal();
+  if (!viewOnly()) { const j = await post("/api/meldingen/vernieuwen", {}); if (j && j.ok) mineUpdate(j); }   // meteen de laatste status
   if (mine.nieuw && !viewOnly()) await post("/api/meldingen/gezien", {});   // groen getal weg (de bolletjes blijven tot het venster dicht is)
 }
 let mineFixedNow = [];
@@ -6029,6 +6034,20 @@ async function mineFixedDone() {
   if (nrs.length) await post("/api/meldingen/gezien", { update: nrs });
 }
 $("#btnMine").onclick = () => mineOpen();
+async function mineDelete(nrs, what) {
+  if (!nrs.length || !await askConfirm(`${what} uit deze lijst verwijderen? Bij de makers blijft ${nrs.length === 1 ? "hij" : "ze"} bestaan.`,
+    { title: "Verwijderen", yes: "Verwijderen", danger: true })) return;
+  const j = await post("/api/meldingen/verwijder", { nummers: nrs });
+  if (j && j.ok) { mineUpdate(j); toast(j.verwijderd === 1 ? "Melding verwijderd" : `${j.verwijderd} meldingen verwijderd`, true); }
+  else if (j && !j.need_pin) toast(j.error || "Verwijderen mislukt");
+}
+$("#mineList").addEventListener("click", (e) => {
+  const b = e.target.closest(".mdel"); if (b) mineDelete([b.dataset.nr], "Melding " + b.dataset.nr);
+});
+$("#mineClear").onclick = () => {
+  const nrs = mine.meldingen.filter(m => m.status === "opgelost" || m.status === "nvt").map(m => m.nummer);
+  mineDelete(nrs, nrs.length === 1 ? "De afgehandelde melding" : `De ${nrs.length} afgehandelde meldingen`);
+};
 $("#mineClose").onclick = () => $("#dlgMine").close();
 $("#mineFixedOk").onclick = () => mineFixedDone();
 $("#mineFixedOpen").onclick = async () => { await mineFixedDone(); mineOpen(); };
@@ -6399,7 +6418,7 @@ const TOUR_STEPS = [
   { target: ["#btnUpd"], menu: "main", title: ic("refresh") + " Op updates controleren", text: () => `<p>Kijkt meteen of er een nieuwe versie van PTZ Control is. De app doet dit ook zelf, elke 6 uur.</p>` },
   { target: ["#btnReport"], menu: "main", title: ic("flag") + " Probleem melden", text: () => `<p>Gaat er iets mis? Beschrijf het hier. Je kiest zelf wat er meegaat (activiteitenlog, meetlog, instellingen) en ziet vooraf precies wat er verstuurd wordt. Namen, adressen en wachtwoorden gaan nooit mee.</p><p>Er gaat pas iets naar de makers als je op <b>Versturen</b> klikt. Je krijgt een meldingsnummer.</p>` },
   { target: ["#btnIdea"], menu: "main", title: ic("bulb") + " Idee voorstellen", text: () => `<p>Een wens voor PTZ Control? Kies waar het over gaat en beschrijf je idee. Alleen je tekst gaat mee, tenzij je zelf je instellingen meestuurt.</p>` },
-  { target: ["#btnMine"], menu: "main", title: ic("inbox") + " Mijn meldingen", text: () => `<p>Hier zie je wat de makers met je meldingen en ideeën doen: <b>Bekeken</b>, <b>Gepland</b> of <b>Opgelost in</b> een versie, soms met een reactie. Een groen getal betekent dat er iets nieuws is.</p><p>Is iets opgelost in een nieuwe versie, dan staat dat ook in de melding over die update.</p>` },
+  { target: ["#btnMine"], menu: "main", title: ic("inbox") + " Mijn meldingen", text: () => `<p>Hier zie je wat de makers met je meldingen en ideeën doen: <b>Bekeken</b>, <b>Gepland</b> of <b>Opgelost in</b> een versie, soms met een reactie. Een groen getal betekent dat er iets nieuws is.</p><p>Is iets opgelost in een nieuwe versie, dan staat dat ook in de melding over die update.</p><p>Met het prullenbakje haal je een melding uit de lijst; bij de makers blijft hij bestaan.</p>` },
   { target: ["#updNote"], show: () => { updPreview = true; updRender(); }, hide: () => { updPreview = false; updRender(); },
     title: ic("circle-up") + " Nieuwe versie", text: () => `<p>Is er een nieuwe versie, dan verschijnt <b>rechtsonder</b> zo'n melding met wat er nieuw is.</p>
       <ul><li><b>Nu bijwerken</b>: de app werkt zichzelf bij en start opnieuw (ca. 10 seconden geen bediening, dus niet tijdens een dienst).</li>
