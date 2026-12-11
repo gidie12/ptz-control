@@ -28,7 +28,7 @@
     --text: #e6e9f2; --muted: #9098ad; --accent: #6366f1; --accentdark: #4f46e5; --ring: rgba(129,140,248,.25);
     --live: #ef4444; --ok: #22c55e; --warn: #f59e0b; --busy: #f97316; --onbusy: #ffffff;
     --img: #0b0d18; --imgtxt: #343b55; --onaccent: #ffffff; --onwarn: #1c1206;
-    --okbg: #0f2e1b; --oktxt: #86efac; --okline: #166534; --warnbg: #3a2a0c; --warntxt: #fcd34d; --errbg: #3a1416; --errline: #6b2a2c; --errtxt: #fca5a5;
+    --okbg: #0f2e1b; --oktxt: #86efac; --okline: #166534; --warnbg: #3a2a0c; --warntxt: #fcd34d; --infobg: #1e1f45; --infotxt: #c7d2fe; --infoline: #3b3f8f; --warnline: #7c5a12; --errbg: #3a1416; --errline: #6b2a2c; --errtxt: #fca5a5;
     --shadow: rgba(0,0,0,.45); --backdrop: rgba(5,6,12,.6);
     --cardshadow: 0 1px 3px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.25);
     --modalshadow: 0 24px 64px rgba(0,0,0,.5);
@@ -48,7 +48,7 @@
     --text: #1c2333; --muted: #6b7488; --accent: #4f46e5; --accentdark: #4338ca; --ring: rgba(79,70,229,.12);
     --live: #dc2626; --ok: #16a34a; --warn: #d97706; --busy: #ea580c; --onbusy: #ffffff;
     --img: #e8ebf2; --imgtxt: #b4bccb; --onaccent: #ffffff; --onwarn: #1c1206;
-    --okbg: #dcfce7; --oktxt: #166534; --okline: #bbf7d0; --warnbg: #fef3c7; --warntxt: #92400e; --errbg: #fee2e2; --errline: #f3c4c4; --errtxt: #991b1b;
+    --okbg: #dcfce7; --oktxt: #166534; --okline: #bbf7d0; --warnbg: #fef3c7; --warntxt: #92400e; --infobg: #eef0fb; --infotxt: #3730a3; --infoline: #c7cbf5; --warnline: #fcd34d; --errbg: #fee2e2; --errline: #f3c4c4; --errtxt: #991b1b;
     --shadow: rgba(20,25,45,.12); --backdrop: rgba(15,18,33,.45);
     --cardshadow: 0 1px 3px rgba(20,25,45,.08), 0 8px 24px rgba(20,25,45,.05);
     --modalshadow: 0 24px 64px rgba(15,18,33,.3);
@@ -1067,6 +1067,9 @@
   .ic:is([data-i="lock"], [data-i="unlock"], [data-i="volume"], [data-i="user"]) { --tile: #059669; }
   .ic:is([data-i="cap"], [data-i="moon"], [data-i="help"]) { --tile: #7c3aed; }
   .ic:is([data-i="refresh"], [data-i="chart"]) { --tile: #0d9488; }
+  .ic[data-i="flag"] { --tile: #e2553d; }
+  .ic[data-i="bulb"] { --tile: #d97706; }
+  .ic[data-i="check"] { --tile: var(--ok); }
   .ic:is([data-i="power"], [data-i="tv"], [data-i="alert"]) { --tile: #dc2626; }
   /* 🧑 Hoofdmenu kort (13 nov 2026): bovenaan de dienst-items, Instellingen ▸ en Hulp ▸ als submenu, weergave als één regel met schakelaars.
      Submenu = fixed naast het menu (JS zet de plek, want #mainMenu scrollt); ≤ 700 px of geen ruimte → ingeklapt onder het item (.inline). */
@@ -1161,6 +1164,36 @@
   .peinfo ul { margin: 6px 0 6px; padding-left: 18px; }
   body.viewonly #profWrap { display: none; }
   @media (max-width: 420px) { #btnPad .caret { display: none; } }
+
+  /* ---- 🧑 Probleem melden / Idee voorstellen (#dlgReport) ---- */
+  .rpdlg { width: min(576px, 94vw); }
+  .rpdlg #rpForm, .rpdlg #rpDone { display: flex; flex-direction: column; gap: 14px; }
+  .rpdlg #rpForm[hidden], .rpdlg #rpDone[hidden] { display: none; }
+  .rpnote { display: flex; gap: 10px; align-items: flex-start; background: var(--warnbg); color: var(--warntxt); border: 1px solid var(--warnline); border-radius: 12px; padding: 12px 14px; line-height: 1.5; }
+  .rpnote.info { background: var(--infobg); color: var(--infotxt); border-color: var(--infoline); }
+  .rpnote.ok { background: var(--okbg); color: var(--oktxt); border-color: var(--okline); }
+  .rpnote .ic { flex: none; margin-top: 2px; }
+  .rpfield { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+  .rpfield textarea { font: inherit; font-weight: 400; border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; resize: vertical; background: var(--panel); color: var(--text); }
+  .rptopics { border: 0; margin: 0; padding: 0; }
+  .rptopics legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
+  .rpchips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rpchips label { padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .rpchips label:has(input:checked) { border-color: var(--accent); background: var(--infobg); color: var(--infotxt); font-weight: 500; }
+  .rpchips input { margin: 0; accent-color: var(--accent); }
+  .rpinc { display: flex; flex-direction: column; gap: 10px; }
+  .rphead { font-weight: 600; }
+  .rpchk { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .rpchk input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .rpchk > span { display: flex; flex-direction: column; }
+  .rpchk b { font-weight: 500; }
+  .rpprev { border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+  .rpprev summary { padding: 10px 14px; cursor: pointer; color: var(--accent); font-weight: 500; display: flex; align-items: center; gap: 8px; list-style: none; }
+  .rpprev summary::-webkit-details-marker { display: none; }
+  .rpprev pre { margin: 0; padding: 0 14px 12px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; color: var(--text); }
+  .rperr { color: var(--errtxt); }
+  .rpnr { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .rpnr b { font: 600 18px ui-monospace, Menlo, monospace; }
 </style>
 </head>
 <body>
@@ -1231,6 +1264,10 @@
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></symbol>
   <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-5M13 17V8M18 17v-8"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
   <symbol id="i-thumbtack" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
@@ -1287,6 +1324,8 @@
       <div class="menu submenu" id="subHelp" hidden role="menu" aria-label="Hulp">
         <button class="mi" id="btnTour" role="menuitem" title="Alle functies stap voor stap uitgelegd"><svg class="ic" data-i="cap" aria-hidden="true"><use href="#i-cap"/></svg> Rondleiding</button>
         <button class="mi" id="btnUpd" role="menuitem" title="Kijken of er een nieuwe versie van PTZ Control is"><svg class="ic" data-i="refresh" aria-hidden="true"><use href="#i-refresh"/></svg> Op updates controleren</button>
+        <button class="mi" id="btnReport" role="menuitem" title="Een probleem doorgeven aan de makers van PTZ Control"><svg class="ic" data-i="flag" aria-hidden="true"><use href="#i-flag"/></svg> Probleem melden…</button>
+        <button class="mi" id="btnIdea" role="menuitem" title="Een idee of wens doorgeven aan de makers van PTZ Control"><svg class="ic" data-i="bulb" aria-hidden="true"><use href="#i-bulb"/></svg> Idee voorstellen…</button>
       </div>
       <div class="msep"></div>
       <div class="mview" id="menuView"><span>Weergave</span>
@@ -1806,6 +1845,39 @@
   <div class="actions"><span style="display:flex;gap:8px"><button class="icon" id="songsCheck"><svg class="ic" data-i="refresh" aria-hidden="true"><use href="#i-refresh"/></svg> Nu controleren</button>
     <button class="icon" id="songsLog"><svg class="ic" data-i="list" aria-hidden="true"><use href="#i-list"/></svg> In het log bekijken</button></span>
     <button class="primary" id="songsClose">Sluiten</button></div>
+</dialog>
+<dialog id="dlgReport" class="rpdlg">
+  <div id="rpForm">
+  <h3 id="rpTitle"><svg class="ic" data-i="flag" aria-hidden="true"><use href="#i-flag"/></svg> Probleem melden</h3>
+  <div class="rpnote" id="rpNote"></div>
+  <fieldset class="rptopics" id="rpTopics"><legend>Waar gaat het over?</legend><div class="rpchips">
+    <label><input type="radio" name="rptopic" value="presets" checked> Presets</label>
+    <label><input type="radio" name="rptopic" value="volgen"> Persoon volgen</label>
+    <label><input type="radio" name="rptopic" value="xbox"> Xbox-controller</label>
+    <label><input type="radio" name="rptopic" value="volledig"> Volledig scherm</label>
+    <label><input type="radio" name="rptopic" value="anders"> Iets anders</label>
+  </div></fieldset>
+  <label class="rpfield"><span id="rpTextL">Wat ging er mis?</span><textarea id="rpText" rows="4" maxlength="4000"></textarea></label>
+  <label class="rpfield" id="rpWhenWrap"><span>Wanneer zou je het gebruiken? <i class="muted">(mag leeg)</i></span><textarea id="rpWhen" rows="3" maxlength="2000"></textarea></label>
+  <div class="rpinc" id="rpInc">
+    <div class="rphead">Wat er meegaat</div>
+    <label class="rpchk" data-att="log"><input type="checkbox" id="rpLog" checked><span><b>Activiteitenlog van het laatste uur</b><span class="muted">Wat er gebeurde en welke fouten er waren</span></span></label>
+    <label class="rpchk" data-att="meetlog"><input type="checkbox" id="rpMeet" checked><span><b>Meetlog van het volgen</b><span class="muted">Posities en snelheden van het volgen</span></span></label>
+    <label class="rpchk" data-att="instellingen"><input type="checkbox" id="rpSet" checked><span><b id="rpSetL">Instellingen</b><span class="muted">Zonder wachtwoorden, adressen of namen</span></span></label>
+    <div class="small muted" id="rpAlways">Versie, Windows/Mac en het willekeurige installatie-ID gaan altijd mee. Namen van camera's en apparaten worden <i>Camera 1</i>, <i>Apparaat 1</i>.</div>
+  </div>
+  <details class="rpprev" id="rpPrev"><summary><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg> Bekijk wat er verstuurd wordt</summary><pre id="rpPrevText"></pre></details>
+  <div class="small rperr" id="rpErr" hidden></div>
+  <div class="actions"><span></span><span style="display:flex;gap:8px"><button class="icon" id="rpCancel">Annuleren</button>
+    <button class="primary" id="rpSend"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg> <span id="rpSendL">Versturen ter analyse</span></button></span></div>
+  </div>
+  <div id="rpDone" hidden>
+    <h3><svg class="ic" data-i="check" aria-hidden="true"><use href="#i-check"/></svg> <span id="rpDoneT">Melding verstuurd</span></h3>
+    <div class="rpnote ok" id="rpDoneNote"></div>
+    <div class="rpnr"><div><div class="small muted">Meldingsnummer</div><b id="rpNr"></b></div><span class="muted">Noem dit nummer als je er later naar vraagt.</span></div>
+    <div class="small muted">Geen internet? Dan blijft de melding klaarstaan en gaat hij later vanzelf.</div>
+    <div class="actions"><span></span><button class="primary" id="rpDoneClose">Sluiten</button></div>
+  </div>
 </dialog>
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
@@ -5853,6 +5925,74 @@ async function statsSave(part) {
   const j = await post("/api/telemetrie/config", part);
   if (j && j.ok) { stats = j; statsRender(); } else if (j && !j.need_pin) { toast(j?.error || "Opslaan mislukt"); statsRender(); }
 }
+/* ================= 🧑 Probleem melden / Idee voorstellen (Hulp-menu) =================
+   Er gaat alleen iets weg na een klik op Versturen; het venster zegt dat duidelijk en toont vooraf wat er meegaat. */
+let rpKind = "probleem", rpTimer = 0;
+function rpWant() {
+  return rpKind === "idee" ? { instellingen: $("#rpSet").checked }
+    : { log: $("#rpLog").checked, meetlog: $("#rpMeet").checked, instellingen: $("#rpSet").checked };
+}
+async function rpPreview() {
+  const w = rpWant(), q = Object.entries(w).map(([k, v]) => `${k}=${v ? 1 : 0}`).join("&");
+  try {
+    const r = await fetch("/api/melding/voorbeeld?" + q);
+    const j = await r.json();
+    const parts = [`Soort: ${rpKind === "idee" ? "idee" : "probleem"} · versie, Windows/Mac en installatie-ID`];
+    const b = j.bijlagen || {};
+    if (b.log) parts.push("— Activiteitenlog (laatste uur) —\n" + b.log);
+    if (b.meetlog) { const ls = b.meetlog.split("\n"); parts.push(`— Meetlog (${Math.max(0, ls.length - 1)} regels, eerste 20) —\n` + ls.slice(0, 21).join("\n")); }
+    if (b.instellingen) parts.push("— Instellingen —\n" + b.instellingen);
+    if (!b.log && !b.meetlog && !b.instellingen) parts.push("Geen bijlagen.");
+    $("#rpPrevText").textContent = parts.join("\n\n");
+    if (j.kan === false) rpErr("Melden kan niet in deze versie (geen adres ingebouwd).");
+  } catch (e) { $("#rpPrevText").textContent = "Voorbeeld niet te laden."; }
+}
+function rpErr(t) { $("#rpErr").textContent = t || ""; $("#rpErr").hidden = !t; }
+function rpOpen(kind) {
+  rpKind = kind;
+  const idee = kind === "idee";
+  $("#rpTitle").innerHTML = ic(idee ? "bulb" : "flag") + (idee ? " Idee voorstellen" : " Probleem melden");
+  $("#rpNote").className = "rpnote" + (idee ? " info" : "");
+  $("#rpNote").innerHTML = ic("info") + (idee
+    ? "<div><b>Je idee wordt naar de makers van PTZ Control gestuurd.</b> Alleen je tekst, de versie en Windows/Mac gaan mee. Geen logs of instellingen, tenzij je dat hieronder aanzet.</div>"
+    : "<div><b>Met dit formulier stuur je gegevens naar de makers van PTZ Control, ter analyse van het probleem.</b> Er gaat pas iets weg als je op <i>Versturen</i> klikt. Hieronder zie je precies wat er meegaat.</div>");
+  $("#rpTopics").hidden = !idee;
+  $("#rpWhenWrap").hidden = !idee;
+  $("#rpTextL").textContent = idee ? "Wat zou je willen?" : "Wat ging er mis?";
+  $("#rpText").placeholder = idee ? "Bijv. een preset die na het oproepen vanzelf inzoomt op de spreker."
+    : "Bijv. camera 2 draaide door na loslaten van de stick, tijdens de dienst rond 10:40.";
+  $("#rpWhen").placeholder = "Bijv. tijdens de preek, als de spreker naar het podium loopt.";
+  $$('#rpInc [data-att="log"], #rpInc [data-att="meetlog"]').forEach(el => el.hidden = idee);
+  $("#rpInc .rphead").hidden = idee; $("#rpAlways").hidden = idee;
+  $("#rpSetL").textContent = idee ? "Mijn instellingen meesturen" : "Instellingen";
+  $("#rpLog").checked = $("#rpMeet").checked = true; $("#rpSet").checked = !idee;
+  $("#rpText").value = ""; $("#rpWhen").value = "";
+  $("#rpSendL").textContent = idee ? "Idee versturen" : "Versturen ter analyse";
+  $("#rpSend").disabled = false; rpErr("");
+  $("#rpPrev").open = false; $("#rpForm").hidden = false; $("#rpDone").hidden = true;
+  $("#dlgReport").showModal(); $("#rpText").focus();
+  rpPreview();
+}
+$("#btnReport").onclick = () => rpOpen("probleem");
+$("#btnIdea").onclick = () => rpOpen("idee");
+["#rpLog", "#rpMeet", "#rpSet"].forEach(id => $(id).onchange = () => { clearTimeout(rpTimer); rpTimer = setTimeout(rpPreview, 150); });
+$("#rpCancel").onclick = () => $("#dlgReport").close();
+$("#rpDoneClose").onclick = () => $("#dlgReport").close();
+$("#rpSend").onclick = async () => {
+  const tekst = $("#rpText").value.trim();
+  if (tekst.length < 3) { rpErr(rpKind === "idee" ? "Schrijf eerst je idee." : "Schrijf eerst wat er mis ging."); $("#rpText").focus(); return; }
+  rpErr(""); $("#rpSend").disabled = true;
+  const body = { soort: rpKind, tekst, wanneer: $("#rpWhen").value.trim(), bijlagen: rpWant(),
+    onderwerp: ($("input[name=rptopic]:checked") || {}).value };
+  const j = await post("/api/melding", body);
+  $("#rpSend").disabled = false;
+  if (!j || !j.ok) { if (!j?.need_pin) rpErr(j?.error || "Versturen mislukt"); return; }
+  $("#rpNr").textContent = j.nummer;
+  $("#rpDoneT").textContent = rpKind === "idee" ? "Idee verstuurd" : "Melding verstuurd";
+  $("#rpDoneNote").textContent = rpKind === "idee" ? "Bedankt. Je idee is naar de makers verstuurd."
+    : "Bedankt. Je melding is ter analyse naar de makers verstuurd.";
+  $("#rpForm").hidden = true; $("#rpDone").hidden = false;
+};
 $("#btnStats").onclick = async () => { await statsLoad(); $("#dlgStats").showModal(); statsRender(); };
 $("#stClose").onclick = () => $("#dlgStats").close();
 $("#stOn").onchange = (e) => statsSave({ enabled: e.target.checked });
@@ -6148,6 +6288,8 @@ const TOUR_STEPS = [
   { target: ["#miHelp"], menu: "main", sub: "subHelp", title: ic("help") + " Hulp", text: () => `<p>Deze rondleiding opnieuw starten en kijken of er een nieuwe versie is.</p>` },
   { target: ["#btnTour"], menu: "main", title: ic("cap") + " Rondleiding", text: () => `<p>Hiermee start je deze rondleiding later opnieuw.</p>` },
   { target: ["#btnUpd"], menu: "main", title: ic("refresh") + " Op updates controleren", text: () => `<p>Kijkt meteen of er een nieuwe versie van PTZ Control is. De app doet dit ook zelf, elke 6 uur.</p>` },
+  { target: ["#btnReport"], menu: "main", title: ic("flag") + " Probleem melden", text: () => `<p>Gaat er iets mis? Beschrijf het hier. Je kiest zelf wat er meegaat (activiteitenlog, meetlog, instellingen) en ziet vooraf precies wat er verstuurd wordt. Namen, adressen en wachtwoorden gaan nooit mee.</p><p>Er gaat pas iets naar de makers als je op <b>Versturen</b> klikt. Je krijgt een meldingsnummer.</p>` },
+  { target: ["#btnIdea"], menu: "main", title: ic("bulb") + " Idee voorstellen", text: () => `<p>Een wens voor PTZ Control? Kies waar het over gaat en beschrijf je idee. Alleen je tekst gaat mee, tenzij je zelf je instellingen meestuurt.</p>` },
   { target: ["#updNote"], show: () => { updPreview = true; updRender(); }, hide: () => { updPreview = false; updRender(); },
     title: ic("circle-up") + " Nieuwe versie", text: () => `<p>Is er een nieuwe versie, dan verschijnt <b>rechtsonder</b> zo'n melding met wat er nieuw is.</p>
       <ul><li><b>Nu bijwerken</b>: de app werkt zichzelf bij en start opnieuw (ca. 10 seconden geen bediening, dus niet tijdens een dienst).</li>

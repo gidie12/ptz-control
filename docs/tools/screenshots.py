@@ -123,6 +123,13 @@ with sync_playwright() as p:
     pg.click("#btnPad"); pg.click("#miSet"); pg.click("#btnStats"); pg.wait_for_timeout(400)   # 🧑 statistiek (status nagebootst: geen Worker)
     pg.evaluate("stats = {...stats, enabled: true, available: true, active: true, off_env: false}; statsRender()")
     pg.wait_for_timeout(200); pg.locator("#dlgStats").screenshot(path=f"{OUT}/statistiek.png"); pg.click("#stClose")
+    pg.evaluate("rpOpen('probleem')"); pg.wait_for_timeout(600)   # 🧑 Hulp ▸ Probleem melden / Idee voorstellen
+    pg.locator("#dlgReport").screenshot(path=f"{OUT}/probleem-melden.png")
+    pg.evaluate("$('#rpNr').textContent = 'PTZ-7K3QX2'; $('#rpDoneT').textContent = 'Melding verstuurd'; $('#rpDoneNote').textContent = 'Bedankt. Je melding is ter analyse naar de makers verstuurd.'; $('#rpForm').hidden = true; $('#rpDone').hidden = false")
+    pg.wait_for_timeout(200); pg.locator("#dlgReport").screenshot(path=f"{OUT}/melding-verstuurd.png"); pg.click("#rpDoneClose")
+    pg.evaluate("rpOpen('idee')"); pg.wait_for_timeout(600)
+    pg.check("#rpTopics input[value=volgen]"); pg.fill("#rpText", "Na het oproepen van een preset vanzelf de spreker gaan volgen.")
+    pg.locator("#dlgReport").screenshot(path=f"{OUT}/idee-voorstellen.png"); pg.click("#rpCancel")
     pg.click("#btnPad"); pg.click("#btnOsd"); pg.wait_for_timeout(300)   # 🖥 OSD-menu (status nagebootst: demo-camera's bestaan niet)
     pg.evaluate("osdOpen = {[osdCamId]: true}; osdRender(); renderTabs(); renderPresets()")
     pg.wait_for_timeout(400); pg.screenshot(path=f"{OUT}/osd-menu.png")

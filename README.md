@@ -225,6 +225,17 @@ Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3
 
 <img src="docs/screenshots/statistiek.png" width="520" alt="Statistiek instellen">
 
+## Probleem melden en idee voorstellen
+Onder **Menu → Hulp** staan **Probleem melden…** en **Idee voorstellen…**. Er gaat alleen iets naar de makers als je zelf op **Versturen** klikt; dat kan ook als de statistiek uit staat.
+
+- **Probleem melden**: het venster zegt bovenaan duidelijk dat je gegevens ter analyse verstuurt. Je beschrijft wat er misging en kiest wat er meegaat: het activiteitenlog van het laatste uur, het meetlog van het volgen en de instellingen. Onder *Bekijk wat er verstuurd wordt* zie je vooraf precies de inhoud.
+- **Idee voorstellen**: kies waar het over gaat (presets, persoon volgen, Xbox-controller, volledig scherm, iets anders) en beschrijf je idee. Alleen je tekst gaat mee, je instellingen alleen als je dat aanvinkt.
+- Na het versturen krijg je een **meldingsnummer** (bijv. *PTZ-7K3QX2*). Zonder internet blijft de melding klaarstaan en gaat hij later.
+
+Namen gaan nooit mee: camera's worden *Camera 1, 2, 3*, andere apparaten *Apparaat 1*, presetnamen, workspaces en profielnamen worden weggelaten, IP-adressen worden *x.x.x.x*, liedtitels gaan niet mee en wachtwoorden of camera-adressen nooit. Alleen wat je zelf in het tekstveld typt, gaat letterlijk mee.
+
+<img src="docs/screenshots/probleem-melden.png" width="420" alt="Probleem melden"> <img src="docs/screenshots/idee-voorstellen.png" width="420" alt="Idee voorstellen">
+
 
 ## Tabletweergave
 Op een iPad of tablet (aanraakscherm) gaat de **tabletweergave** vanzelf aan: grote tegels van één camera en onderin een balk met grote knoppen om de camera te kiezen, met *IN BEELD* en het statusbolletje. Zelf automatisch/aan/uit: de schakelaar **Tablet** onder *Weergave* in het menu (per apparaat).

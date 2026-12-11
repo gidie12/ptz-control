@@ -17,6 +17,9 @@ presetnamen, beelden of gezichten):
   alleen het soort fout en de plek in de code, bijv. `KeyError` in `tracker.py:812 _pick`, **nooit** de
   foutmelding zelf: daar kan een IP-adres of naam in staan) en hoe vaak de app niet via *Afsluiten* stopte
   (`tellers.onverwacht_gestopt`; `tellers.computer_uit` als de computer sindsdien opnieuw is opgestart).
+* **Melding** (`/v1/melding`, sinds 11 dec 2026): 🧑 alleen als iemand zelf in Hulp ▸ *Probleem melden* of
+  *Idee voorstellen* op Versturen klikt (ook als de statistiek uit staat). Tekst, onderwerp en de bijlagen die
+  aangevinkt waren (al geanonimiseerd door de server), met een meldingsnummer dat de app zelf maakt.
 * **Meetlog** (`/v1/meetlog`): de nieuwe regels van `volgen.csv`, ingepakt (gzip), met de cameranaam vervangen
   door *Camera n*. Pas als er 2 minuten niet gevolgd wordt.
 
@@ -29,6 +32,7 @@ import gzip
 import json
 import os
 import platform
+import random
 import re
 import ssl
 import subprocess
@@ -44,6 +48,7 @@ PING_EVERY = 24 * 3600      # s tussen twee dagelijkse seintjes
 LOOP = 60                   # s tussen twee rondes (minuten tellen, wachtrij versturen)
 IDLE_BEFORE_LOG = 120       # s zonder volgen voor het meetlog wordt verstuurd (niet midden in een dienst)
 CHUNK_LINES = 100000        # regels meetlog per bestand
+REPORT_MAX = 2 * 1024 * 1024    # een melding (met bijlagen) hooguit zo groot
 QUEUE_MAX = 200 * 1024 * 1024   # wachtrij nooit groter dan dit (oudste eerst weg)
 TIMEOUT = 30
 RETRY = 300                 # s wachten na een mislukte verzending
@@ -224,12 +229,16 @@ class Telemetry:
     def active(self):
         return not OFF and bool(self.st.get("enabled") and self._url() and self._token())
 
+    def can_report(self):
+        """Een melding kan altijd (ook met statistiek uit), zolang er een adres is."""
+        return not OFF and bool(self._url() and self._token())
+
     def public(self):
         """Voor de UI (ook meekijkers): zonder het token."""
         with self.lock:
             # 🧑 geen adres of token naar de UI: alleen of het aan staat en of het kan
             return {"type": "telemetrie", "enabled": bool(self.st["enabled"]), "available": bool(self.builtin),
-                    "off_env": OFF, "active": self.active()}
+                    "off_env": OFF, "active": self.active(), "report": self.can_report()}
 
     def set_cfg(self, body):
         """Vanuit POST /api/telemetrie/config: alleen aan/uit (`enabled`)."""
@@ -336,12 +345,35 @@ class Telemetry:
         self._enqueue("sessie", json.dumps(body).encode())
         self.wake.set()
 
+    # ---- meldingen (probleem / idee)
+    def report(self, body):
+        """Melding in de wachtrij en meteen proberen te versturen. `body` = {soort, tekst, …, bijlagen}; geeft
+        het meldingsnummer terug (zelf gemaakt, dus ook zonder internet direct te tonen)."""
+        if not self.can_report():
+            raise ValueError("Melden kan niet in deze versie" if not OFF else "Melden staat uit op deze computer")
+        nummer = "PTZ-" + "".join(random.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
+        data = dict(body, id=self.st["id"], nummer=nummer, versie=str(self.version_fn() or "onbekend"),
+                    os={"Darwin": "macOS"}.get(platform.system(), platform.system()), t=int(time.time()))
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        if len(raw) > REPORT_MAX:
+            raise ValueError("Melding te groot")
+        with self.lock:
+            self._enqueue("melding", raw)
+        self.retry_at = 0.0
+        self.wake.set()
+        return nummer
+
+    def _has_reports(self):
+        return any("-melding-" in os.path.basename(p) for p in self._queue())
+
     # ---- wachtrij
     def _queue(self):
         return sorted(glob.glob(os.path.join(self.qdir, "*")))
 
     def _clear_queue(self):
         for p in self._queue():
+            if "-melding-" in os.path.basename(p):
+                continue          # zelf verstuurde melding: blijft, ook als de statistiek uit gaat
             try:
                 os.remove(p)
             except OSError:
@@ -387,7 +419,7 @@ class Telemetry:
 
     def flush(self):
         """Wachtrij versturen, oudste eerst; stopt bij de eerste fout (later opnieuw)."""
-        if not self.active():
+        if not self.active() and not (self.can_report() and self._has_reports()):
             return 0
         with self.flush_lock:
             return self._flush()
@@ -397,7 +429,11 @@ class Telemetry:
         for p in self._queue():
             if p.endswith(".meta") or p.endswith(".tmp"):
                 continue
-            kind = "meetlog" if p.endswith(".csv.gz") else ("ping" if "-ping-" in os.path.basename(p) else "sessie")
+            base = os.path.basename(p)
+            kind = ("meetlog" if p.endswith(".csv.gz") else "ping" if "-ping-" in base
+                    else "melding" if "-melding-" in base else "sessie")
+            if kind != "melding" and not self.active():
+                continue          # statistiek uit: alleen zelf verstuurde meldingen
             try:
                 try:
                     with open(p, "rb") as f:
@@ -573,7 +609,14 @@ class Telemetry:
             self._keep_counts()
             if not self.active():
                 self._save()
-                return
+                report = self.can_report() and self._has_reports()
+            else:
+                report = None
+        if report is not None:
+            if report and now >= self.retry_at:
+                self.flush()
+            return
+        with self.lock:
             self.st["minutes"] = float(self.st.get("minutes") or 0) + dt / 60.0
             busy = False
             try:

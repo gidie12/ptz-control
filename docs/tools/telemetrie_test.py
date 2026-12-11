@@ -7,6 +7,7 @@ geen verbinding, uitzetten wist de wachtrij, 400 = weggooien, fouten/crashes/onv
 """
 import gzip
 import json
+import re
 import os
 import sys
 import tempfile
@@ -78,7 +79,7 @@ tm = TM.Telemetry(TMP, lambda: "v9.9.9", lambda: {"cameras": 2}, lambda: busy["v
                   lambda: ["Kansel", "Zaal"], LOG, builtin=BI)
 pub = tm.public()
 check("nieuwe installatie: standaard aan", pub["enabled"] and pub["active"] and tm.first_default)
-check("adres en token niet in de UI", "geheim" not in json.dumps(pub) and URL not in json.dumps(pub) and set(pub) == {"type", "enabled", "available", "off_env", "active"})
+check("adres en token niet in de UI", "geheim" not in json.dumps(pub) and URL not in json.dumps(pub) and set(pub) == {"type", "enabled", "available", "off_env", "active", "report"})
 for bad in ({"url": "https://ander.nl"}, {"token": "x"}):
     try:
         tm.set_cfg(bad)
@@ -242,6 +243,35 @@ try:
 except ValueError:
     t5.crash(*sys.exc_info())
 check("uit: niets bijgehouden", not t5.counts and not t5.st["crashes"] and not t5.st["counts"])
+
+# 12. 🧑 melding (probleem/idee): ook met statistiek uit, nummer zelf gemaakt, blijft bij uitzetten in de wachtrij
+D4 = tempfile.mkdtemp()
+t6 = TM.Telemetry(D4, lambda: "v4", lambda: {}, lambda: False, lambda: [], None, builtin=BI)
+t6.set_cfg({"enabled": False})
+check("melden kan met statistiek uit", t6.can_report() and not t6.active())
+n = len(GOT)
+nr = t6.report({"soort": "idee", "tekst": "Inzoomen op de spreker", "onderwerp": "volgen", "bijlagen": {}})
+check("meldingsnummer", bool(re.match(r"^PTZ-[A-Z0-9]{6}$", nr)))
+t6.tick()
+got = [json.loads(g[2]) for g in GOT[n:] if g[0] == "/v1/melding"]
+check("melding verstuurd naar /v1/melding (statistiek uit, geen seintje)",
+      len(got) == 1 and got[0]["nummer"] == nr and got[0]["soort"] == "idee" and got[0]["versie"] == "v4"
+      and not [g for g in GOT[n:] if g[0] != "/v1/melding"])
+MODE["code"] = 503
+nr2 = t6.report({"soort": "probleem", "tekst": "x y z", "bijlagen": {"log": "a"}})
+t6.tick()
+t6.set_cfg({"enabled": False})
+check("melding blijft in de wachtrij bij fout en bij uitzetten", t6._has_reports())
+MODE["code"] = 200
+t6.retry_at = 0
+t6.tick()
+check("later alsnog verstuurd", not t6._has_reports() and any(json.loads(g[2]).get("nummer") == nr2
+      for g in GOT if g[0] == "/v1/melding"))
+try:
+    t6.report({"soort": "probleem", "tekst": "x" * 10, "bijlagen": {"log": "x" * (3 * 1024 * 1024)}})
+    check("te grote melding geweigerd", False)
+except ValueError:
+    check("te grote melding geweigerd", True)
 
 srv.shutdown()
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")

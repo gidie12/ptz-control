@@ -416,6 +416,9 @@ def describe_request(path, body, code, resp):
     elif path == "/api/telemetrie/config":
         on = (resp or {}).get("enabled") if isinstance(resp, dict) else None
         msg = "Statistiek " + ("aangezet" if on else "uitgezet" if on is False else "instellen")
+    elif path == "/api/melding":
+        nr = (resp or {}).get("nummer") if isinstance(resp, dict) else None
+        msg = ("Probleem gemeld" if body.get("soort") == "probleem" else "Idee voorgesteld") + (f" ({nr})" if nr else "")
     elif path == "/api/midi/record":
         msg = "Verkenning videomixer " + ("gestart" if body.get("on") else "gestopt")
     elif path == "/api/backup/restore":
@@ -512,6 +515,94 @@ def _telem_info():
 
 def _telem_cams():
     return [c.get("name") or c.get("id") for c in (load_config().get("cameras") or [])]
+
+# ---- 🧑 Probleem melden / Idee voorstellen (Hulp-menu, alleen als iemand zelf op Versturen klikt)
+REPORT_TOPICS = ("presets", "volgen", "xbox", "volledig", "anders")
+_IP_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b")
+
+
+def _report_names():
+    """Namen die nooit mee mogen: camera's (→ Camera n), presets, workspaces, profielen."""
+    cfg = load_config()
+    cams = [(c.get("name") or "", f"Camera {i + 1}") for i, c in enumerate(cfg.get("cameras") or [])]
+    other = []
+    for c in cfg.get("cameras") or []:
+        pr = c.get("presets") or {}
+        other += [(v.get("name") if isinstance(v, dict) else v) or "" for v in pr.values()] if isinstance(pr, dict) else []
+    other += [w.get("name") or "" for w in WS["list"]]
+    other += [p.get("name") or "" for p in cfg.get("pad_profiles") or []] + [cfg.get("pad_std_name") or ""]
+    return [(n, r) for n, r in cams if len(n) >= 2], [n for n in other if isinstance(n, str) and len(n) >= 3]
+
+
+def _report_clean(text, cams, other):
+    for n, r in sorted(cams, key=lambda x: -len(x[0])):
+        text = text.replace(n, r)
+    for n in sorted(set(other), key=len, reverse=True):
+        text = text.replace(n, "…")
+    return _IP_RE.sub("x.x.x.x", text)
+
+
+def report_attachments(want):
+    """Bijlagen voor een melding, al geanonimiseerd. `want` = {log, meetlog, instellingen}: bools."""
+    cams, other = _report_names()
+    out = {}
+    if want.get("log"):
+        since = time.time() - 3600
+        who_map, lines = {}, []
+        for e in ACTLOG.all():
+            if (e.get("last") or e.get("t") or 0) < since:
+                continue
+            w = e.get("who") or ""
+            if w and (e.get("ip") or "(" in w) and w != "deze computer":     # een ander apparaat: naam + IP weg
+                w = who_map.setdefault(w, f"Apparaat {len(who_map) + 1}")
+            msg = "(lied)" if e.get("kind") == "lied" else _report_clean(e.get("msg") or "", cams, other)
+            cam = _report_clean(e.get("cam") or "", cams, other)
+            n = f" ×{e['n']}" if (e.get("n") or 1) > 1 else ""
+            lines.append(f"{time.strftime('%H:%M:%S', time.localtime(e.get('t') or 0))}  {e.get('kind')}"
+                         f"{'  ' + cam if cam else ''}{'  · ' + w if w else ''}  {msg}{n}")
+        out["log"] = "\n".join(lines[-500:]) or "(geen regels in het laatste uur)"
+    if want.get("meetlog"):
+        names = [c for c, _ in cams]
+        try:
+            with open(TRACK_LOG_PATH, "r", encoding="utf-8-sig", errors="replace") as f:
+                rows = f.read().splitlines()
+            head, rows = rows[0], [r for r in rows[1:] if r.strip()][-3000:]
+            out["meetlog"] = "\n".join([head] + [TEL._anon(r, names) for r in rows])
+        except (OSError, IndexError):
+            out["meetlog"] = "(nog geen meetlog)"
+    if want.get("instellingen"):
+        cfg = load_config()
+        cams_out = []
+        for c in cfg.get("cameras") or []:
+            cams_out.append({"protocol": c.get("protocol"), "presets_met_naam": len(c.get("presets") or {}),
+                             "posities_bewaard": len(c.get("saved_positions") or {}),
+                             "inlog": bool(c.get("user")), "volgstream_eigen": bool(c.get("stream_url")),
+                             "volgsnelheid": c.get("track_speed"), "omgekeerd": bool(c.get("track_invert")),
+                             "kader": c.get("track_frame"), "afstelling": c.get("track_tune"),
+                             "grenzen": bool(c.get("track_limits")), "geleerd": c.get("track_learned")})
+        info = _telem_info()
+        out["instellingen"] = json.dumps({"tegels": cfg.get("preset_count"), "cameras": cams_out,
+                                          "functies": info.get("functies"), "profielen": info.get("profielen"),
+                                          "workspaces": info.get("workspaces")}, ensure_ascii=False, indent=1)
+    return out
+
+
+def report_body(body):
+    soort = body.get("soort")
+    if soort not in ("probleem", "idee"):
+        raise ValueError("Onbekende soort melding")
+    tekst = str(body.get("tekst") or "").strip()[:4000]
+    if len(tekst) < 3:
+        raise ValueError("Schrijf eerst wat er mis ging" if soort == "probleem" else "Schrijf eerst je idee")
+    want = body.get("bijlagen") or {}
+    if soort == "idee":
+        want = {"instellingen": bool(want.get("instellingen"))}
+    out = {"soort": soort, "tekst": tekst, "wanneer": str(body.get("wanneer") or "").strip()[:2000],
+           "bijlagen": report_attachments({k: bool(v) for k, v in want.items()})}
+    if soort == "idee":
+        out["onderwerp"] = body.get("onderwerp") if body.get("onderwerp") in REPORT_TOPICS else "anders"
+    return out
+
 
 
 TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_info, lambda: bool(TRACKERS),
@@ -2661,6 +2752,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {**LD.snapshot(), "config": _liederen.public_cfg(_liederen_cfg())})
         if u.path == "/api/telemetrie":
             return self._send(200, TEL.public())
+        if u.path == "/api/melding/voorbeeld":     # 🧑 wat er verstuurd zou worden (alleen bij bedienrecht)
+            if not self._authorized():
+                return self._send(403, {"error": "Pincode nodig", "need_pin": True})
+            q = parse_qs(u.query)
+            want = {k: q.get(k, ["0"])[0] == "1" for k in ("log", "meetlog", "instellingen")}
+            return self._send(200, {"bijlagen": report_attachments(want), "kan": TEL.can_report()})
         if u.path == "/api/midi/log":
             seq = int(parse_qs(u.query).get("since", ["0"])[0] or 0)
             return self._send(200, MIDI.log_since(seq))
@@ -2994,6 +3091,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/telemetrie/config":
             try:
                 return self._send(200, {"ok": True, **TEL.set_cfg(body)})
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+        if u.path == "/api/melding":
+            try:
+                return self._send(200, {"ok": True, "nummer": TEL.report(report_body(body))})
             except ValueError as e:
                 return self._send(400, {"error": str(e)})
 
