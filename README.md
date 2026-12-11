@@ -220,11 +220,10 @@ PTZ Control stuurt anonieme cijfers naar de makers, zodat zichtbaar wordt of het
 - **Per keer volgen** (per camera, na minstens 10 s): hoe vaak de persoon buiten het kader of (bijna) uit beeld was, de gemiddelde afwijking, richtingwissels per minuut, persoonswissels, beelden per seconde, de gemeten draaisnelheid per stap en vertraging, en de afstelling. Dezelfde maten als de simulatie `volg_test.py`, maar dan in de kerk gemeten.
 - **Het volledige meetlog**, ingepakt, 2 minuten nadat er niet meer gevolgd wordt (dus niet midden in een dienst).
 
-Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uit de broncode gaat er niets weg, tenzij `PTZ_STAT_URL` en `PTZ_STAT_TOKEN` gezet zijn; `PTZ_TELEMETRIE=0` zet het op een computer helemaal uit. De cijfers komen op een eigen overzichtspagina (Cloudflare Worker); hoe je die neerzet staat in [`cloudflare/statistiek/README.md`](cloudflare/statistiek/README.md).
+Alles anoniem: een willekeurig installatie-ID, de camera's heten *Camera 1, 2, 3*. Nooit beelden, gezichten, cameranamen of -adressen, presetnamen of wachtwoorden. Zonder internet blijft alles klaarstaan (map `telemetrie` bij de instellingen) en gaat het later. Uit de broncode gaat er niets weg, tenzij `PTZ_STAT_URL` en `PTZ_STAT_TOKEN` gezet zijn; `PTZ_TELEMETRIE=0` zet het op een computer helemaal uit. De cijfers komen op een eigen overzichtspagina (een Cloudflare Worker in de aparte privé-repo `ptz-statistiek`).
 
 <img src="docs/screenshots/statistiek.png" width="520" alt="Statistiek instellen">
 
-<img src="docs/screenshots/statistiek-overzicht.png" width="720" alt="Overzichtspagina van de statistiek">
 
 ## Tabletweergave
 Op een iPad of tablet (aanraakscherm) gaat de **tabletweergave** vanzelf aan: grote tegels van één camera en onderin een balk met grote knoppen om de camera te kiezen, met *IN BEELD* en het statusbolletje. Zelf automatisch/aan/uit: de schakelaar **Tablet** onder *Weergave* in het menu (per apparaat).

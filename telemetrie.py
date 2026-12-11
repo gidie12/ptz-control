@@ -1,4 +1,4 @@
-"""🧑 Statistiek: anonieme gebruikscijfers en volgdata naar je **eigen** Cloudflare Worker (map `telemetrie/`).
+"""🧑 Statistiek: anonieme gebruikscijfers en volgdata naar je **eigen** Cloudflare Worker (privé-repo `ptz-statistiek`).
 
 🧑 Adres en token zijn **nooit** in te zien of in te vullen in de app (op verzoek, 11 dec 2026): de losse app uit een
 release heeft ze ingebouwd (`statistiek.json`, door de bouw-workflow gemaakt uit de GitHub-secrets `PTZ_STAT_URL` /
