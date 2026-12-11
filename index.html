@@ -449,6 +449,7 @@
     .logt td.lm { grid-column: 1 / -1; padding-top: 0; }
   }
   .logcount { background: var(--live); color: #fff; border-radius: 9px; font-size: 11px; padding: 0 6px; margin-left: 6px; }
+  .logcount.ok { background: var(--ok); }
   .abk { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
   .abk td { padding: 5px 6px; border-top: 1px solid var(--line); }
   .abk td:last-child { text-align: right; white-space: nowrap; }
@@ -1045,10 +1046,11 @@
   .stackbtn .icon .ic { opacity: .7; }
   .mi { justify-content: flex-start; }
   .mi > kbd, .mi > .chk, .mi > .logcount { margin-left: auto; }
+  .mi.sub > .logcount + .subcaret { margin-left: 4px; }
   .mi .chk .ic { width: 15px; height: 15px; stroke-width: 2.6; }
   /* 🧑 iconstijl D (op verzoek): wit icoon op een gekleurde tegel, kleur per functie (--tile), in menu's, dialoogkoppen en rondleiding.
      Knoppen houden een klein lijnicoon. Kleur komt uit data-i (= naam van het icoon). */
-  .mi > .ic:first-child, dialog h3 > .ic:first-child, #tourTitle > .ic:first-child, .card h2 > .ic:first-child, .card h2 > .lblpre > .ic:first-child {
+  .mi > .ic:first-child, dialog h3 > .ic:first-child, #tourTitle > .ic:first-child, .card h2 > .ic:first-child, .card h2 > .lblpre > .ic:first-child, .mrow .mh > .ic:first-child, #mineFixed > .ic:first-child {
     width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: var(--tile, #64748b); color: #fff; stroke-width: 2.3;
     opacity: 1; vertical-align: middle; box-sizing: border-box; }
   .mi { padding-top: 6px; padding-bottom: 6px; gap: 11px; }
@@ -1060,7 +1062,7 @@
   .ic:is([data-i="keyboard"], [data-i="gamepad"], [data-i="sticks"], [data-i="settings"], [data-i="plus"], [data-i="external"], [data-i="x"]) { --tile: #64748b; }
   .ic:is([data-i="maximize"], [data-i="tablet"], [data-i="osd"], [data-i="locate"], [data-i="panel-top"]) { --tile: #2563eb; }
   .ic:is([data-i="save"], [data-i="download"], [data-i="upload"]) { --tile: #0891b2; }
-  .ic:is([data-i="video"], [data-i="camera"], [data-i="wand"], [data-i="pin"], [data-i="link"]) { --tile: #4f46e5; }
+  .ic:is([data-i="video"], [data-i="camera"], [data-i="wand"], [data-i="pin"], [data-i="link"], [data-i="inbox"]) { --tile: #4f46e5; }
   .ic:is([data-i="sliders"], [data-i="music"]) { --tile: #db2777; }
   .ic:is([data-i="flask"], [data-i="cone"], [data-i="stop"]) { --tile: #ea580c; }
   .ic:is([data-i="list"], [data-i="zap"], [data-i="sun"], [data-i="thumbtack"]) { --tile: #d97706; }
@@ -1192,6 +1194,28 @@
   .rpprev summary::-webkit-details-marker { display: none; }
   .rpprev pre { margin: 0; padding: 0 14px 12px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; color: var(--text); }
   .rperr { color: var(--errtxt); }
+  /* 🧑 Mijn meldingen: status die de makers op hun overzichtspagina zetten */
+  #mineList { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow-y: auto; }
+  .mrow { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); }
+  .mrow.fixed { border-color: var(--okline); background: var(--okbg); }
+  .mrow .mh { display: flex; align-items: center; gap: 10px; }
+  .mrow .mt { flex: 1; min-width: 0; }
+  .mrow .mt b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow .mt span { color: var(--muted); font-size: 12px; }
+  .mrow .mt code { font: 12px ui-monospace, Menlo, monospace; }
+  .mrow .mr { margin-top: 8px; background: var(--panel2); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-wrap; }
+  .mrow .mnew { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+  .mst { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--panel2); color: var(--muted); }
+  .mst.bekeken { background: var(--warnbg); color: var(--warntxt); }
+  .mst.gepland { background: var(--infobg); color: var(--infotxt); }
+  .mst.opgelost { background: var(--okbg); color: var(--oktxt); border: 1px solid var(--okline); }
+  #mineFixed { position: fixed; right: 16px; bottom: 16px; z-index: 27; width: min(380px, calc(100vw - 32px)); background: var(--panel);
+    border: 1px solid var(--okline); border-radius: 12px; box-shadow: var(--cardshadow); padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  #mineFixed[hidden] { display: none; }
+  body.wall #mineFixed { display: none; }
+  #mineFixed .mfb { display: flex; gap: 8px; justify-content: flex-end; width: 100%; }
+  #mineFixed code, #updMine b { white-space: nowrap; }
+  #updMine { margin-top: 8px; font-size: 13px; padding: 8px 10px; }
   .rpnr { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .rpnr b { font: 600 18px ui-monospace, Menlo, monospace; }
 </style>
@@ -1267,6 +1291,7 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
   <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-5M13 17V8M18 17v-8"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
@@ -1320,12 +1345,13 @@
         <button class="mtog" id="btnPadPin" title="Knopje in de kolomkop om de Xbox-controller vast op die camera te zetten (dit apparaat)"><svg class="ic" aria-hidden="true"><use href="#i-gamepad"/></svg> Xbox-knop: uit</button>
         </div>
       </div>
-      <button class="mi sub" id="miHelp" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="subHelp"><svg class="ic" data-i="help" aria-hidden="true"><use href="#i-help"/></svg> Hulp<svg class="ic subcaret" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+      <button class="mi sub" id="miHelp" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="subHelp"><svg class="ic" data-i="help" aria-hidden="true"><use href="#i-help"/></svg> Hulp<span class="logcount ok" id="helpCount" hidden></span><svg class="ic subcaret" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
       <div class="menu submenu" id="subHelp" hidden role="menu" aria-label="Hulp">
         <button class="mi" id="btnTour" role="menuitem" title="Alle functies stap voor stap uitgelegd"><svg class="ic" data-i="cap" aria-hidden="true"><use href="#i-cap"/></svg> Rondleiding</button>
         <button class="mi" id="btnUpd" role="menuitem" title="Kijken of er een nieuwe versie van PTZ Control is"><svg class="ic" data-i="refresh" aria-hidden="true"><use href="#i-refresh"/></svg> Op updates controleren</button>
         <button class="mi" id="btnReport" role="menuitem" title="Een probleem doorgeven aan de makers van PTZ Control"><svg class="ic" data-i="flag" aria-hidden="true"><use href="#i-flag"/></svg> Probleem melden…</button>
         <button class="mi" id="btnIdea" role="menuitem" title="Een idee of wens doorgeven aan de makers van PTZ Control"><svg class="ic" data-i="bulb" aria-hidden="true"><use href="#i-bulb"/></svg> Idee voorstellen…</button>
+        <button class="mi" id="btnMine" role="menuitem" title="Wat de makers met jouw meldingen en ideeën hebben gedaan"><svg class="ic" data-i="inbox" aria-hidden="true"><use href="#i-inbox"/></svg> Mijn meldingen<span class="logcount ok" id="mineCount" hidden></span></button>
       </div>
       <div class="msep"></div>
       <div class="mview" id="menuView"><span>Weergave</span>
@@ -1875,9 +1901,15 @@
     <h3><svg class="ic" data-i="check" aria-hidden="true"><use href="#i-check"/></svg> <span id="rpDoneT">Melding verstuurd</span></h3>
     <div class="rpnote ok" id="rpDoneNote"></div>
     <div class="rpnr"><div><div class="small muted">Meldingsnummer</div><b id="rpNr"></b></div><span class="muted">Noem dit nummer als je er later naar vraagt.</span></div>
-    <div class="small muted">Geen internet? Dan blijft de melding klaarstaan en gaat hij later vanzelf.</div>
+    <div class="small muted">Geen internet? Dan blijft de melding klaarstaan en gaat hij later vanzelf. Wat de makers ermee doen, zie je later onder Menu ▸ Hulp ▸ Mijn meldingen.</div>
     <div class="actions"><span></span><button class="primary" id="rpDoneClose">Sluiten</button></div>
   </div>
+</dialog>
+<dialog id="dlgMine" class="rpdlg">
+  <h3><svg class="ic" data-i="inbox" aria-hidden="true"><use href="#i-inbox"/></svg> Mijn meldingen</h3>
+  <p class="small muted" style="margin:0 0 12px">Meldingen en ideeën die vanaf deze computer zijn verstuurd. De status van de makers wordt één keer per dag opgehaald.</p>
+  <div id="mineList"></div>
+  <div class="actions"><span class="small muted" id="mineChecked"></span><button class="primary" id="mineClose">Sluiten</button></div>
 </dialog>
 <dialog id="dlgStats">
   <h3><svg class="ic" data-i="chart" aria-hidden="true"><use href="#i-chart"/></svg> Statistiek</h3>
@@ -1900,9 +1932,15 @@
 <div id="updNote" hidden role="status" aria-live="polite">
   <div class="uh"><b id="updTitle"><svg class="ic" data-i="circle-up" aria-hidden="true"><use href="#i-circle-up"/></svg> Nieuwe versie beschikbaar</b><button class="ux" id="updClose" title="Later herinneren" aria-label="Sluiten"><svg class="ic" data-i="x" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="small muted" id="updInfo" style="margin-top:4px"></div>
+  <div class="rpnote ok" id="updMine" hidden></div>
   <ul id="updNotes"></ul>
   <div class="uerr" id="updErr" hidden></div>
   <div class="ua" id="updActions"><button class="icon" id="updLater">Later</button><button class="primary" id="updGo">Nu bijwerken</button></div>
+</div>
+<div id="mineFixed" hidden role="status" aria-live="polite">
+  <svg class="ic" data-i="check" aria-hidden="true"><use href="#i-check"/></svg>
+  <div style="flex:1;min-width:0"><b id="mineFixedT">Je melding is opgelost in deze versie</b><div class="small muted" id="mineFixedI"></div><div class="small" id="mineFixedR" style="margin-top:6px"></div></div>
+  <div class="mfb"><button class="icon" id="mineFixedOpen">Mijn meldingen</button><button class="primary" id="mineFixedOk">Oké</button></div>
 </div>
 <div id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tourTitle">
   <div class="tspot" id="tourSpot"></div>
@@ -5218,6 +5256,8 @@ function connectEvents() {
       midiUpdate(ev);
     } else if (ev.type === "liederen") {
       songsUpdate(ev);
+    } else if (ev.type === "meldingen") {
+      mineUpdate(ev);
     } else if (ev.type === "telemetrie") {
       stats = ev; if ($("#dlgStats").open) statsRender();
     } else if (ev.type === "osd") {
@@ -5811,6 +5851,7 @@ function updRender() {
   const box = $("#updNote"), u = updPreview ? UPD_SAMPLE : upd;
   const show = updPreview || u.installing || (u.available && lsGet("updDismiss") !== updKey());
   box.hidden = !show; box.classList.toggle("preview", updPreview);
+  mineFixedCheck();
   $("#btnUpd").title = `Kijken of er een nieuwe versie van PTZ Control is${upd.current ? " (nu " + upd.current + ")" : ""}`;
   if (!show) return;
   $("#updTitle").innerHTML = u.installing ? ic("loader", "spin") + " Bijwerken…" : ic("circle-up") + " Nieuwe versie beschikbaar";
@@ -5821,6 +5862,9 @@ function updRender() {
     : u.mode !== "git" ? `Versie ${u.latest} (nu ${u.current})`
     : `${u.count} ${u.count === 1 ? "wijziging" : "wijzigingen"} · nu ${u.current}`;
   const notes = u.installing ? [] : (u.notes || []);
+  const fx = u.installing || updPreview ? [] : mineFixedIn(u.latest, u.current);
+  $("#updMine").hidden = !fx.length;
+  $("#updMine").innerHTML = fx.length ? ic("check") + `<span>Hierin opgelost: ${fx.length === 1 ? "jouw melding" : "jouw meldingen"} ${fx.map(m => `<b>${esc(m.nummer)}</b> (${esc(m.tekst)})`).join(", ")}</span>` : "";
   $("#updNotes").innerHTML = notes.slice(0, 5).map(n => `<li>${esc(n)}</li>`).join("") + (notes.length > 5 ? `<li class="muted">en nog ${notes.length - 5}…</li>` : "");
   $("#updNotes").hidden = !notes.length;
   const err = u.error && !u.installing && u.error.startsWith("Bijwerken") ? u.error
@@ -5925,6 +5969,71 @@ async function statsSave(part) {
   const j = await post("/api/telemetrie/config", part);
   if (j && j.ok) { stats = j; statsRender(); } else if (j && !j.need_pin) { toast(j?.error || "Opslaan mislukt"); statsRender(); }
 }
+/* ================= 🧑 Mijn meldingen (terugkoppeling van de makers) =================
+   telemetrie.py haalt één keer per dag de status van de eigen meldingen op (SSE "meldingen"). Groen getal = nieuwe status.
+   Opgelost in een versie die nog komt → regel in de updatemelding; in deze of een eerdere versie → één keer #mineFixed. */
+let mine = { meldingen: [], nieuw: 0 };
+const MINE_ST = { nieuw: "Nieuw", bekeken: "Bekeken", gepland: "Gepland", opgelost: "Opgelost", nvt: "Afgesloten" };
+const verTuple = (v) => { const n = String(v || "").match(/\d+/g) || []; return [0, 1, 2].map(i => +(n[i] || 0)); };
+const verCmp = (a, b) => { const x = verTuple(a), y = verTuple(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+const verKnown = (v) => /\d+\.\d+/.test(String(v || ""));
+function mineFixedIn(latest, current) {     // opgelost in een nieuwere versie dan deze, die nu klaarstaat
+  if (!verKnown(latest)) return [];
+  return mine.meldingen.filter(m => m.status === "opgelost" && verKnown(m.opgelost_in) && verCmp(m.opgelost_in, latest) <= 0
+    && (!verKnown(current) || verCmp(m.opgelost_in, current) > 0));
+}
+async function mineLoad() {
+  try { mineUpdate(await (await fetch("/api/meldingen", { cache: "no-store" })).json()); } catch { /* later */ }
+}
+function mineUpdate(ev) {
+  mine = { meldingen: ev.meldingen || [], nieuw: ev.nieuw || 0, checked: ev.checked };
+  const n = mine.nieuw;
+  for (const id of ["#mineCount", "#helpCount"]) { $(id).hidden = !n; $(id).textContent = n; }
+  if ($("#dlgMine").open) mineRender();
+  updRender();
+}
+function mineRow(m) {
+  const st = MINE_ST[m.status] || MINE_ST.nieuw, idee = m.soort === "idee";
+  const d = m.t ? new Date(m.t * 1000).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) : "";
+  return `<div class="mrow${m.status === "opgelost" ? " fixed" : ""}"><div class="mh">${ic(idee ? "bulb" : "flag")}
+    <div class="mt"><b>${esc(m.tekst || (idee ? "Idee" : "Probleem"))}</b><span>${idee ? "Idee" : "Probleem"} · ${d} · <code>${esc(m.nummer)}</code></span></div>
+    ${m.nieuw ? '<span class="mnew" title="Nieuwe status"></span>' : ""}<span class="mst ${esc(m.status || "nieuw")}">${st}${m.status === "opgelost" && m.opgelost_in ? " in " + esc(m.opgelost_in) : ""}</span></div>
+    ${m.reactie ? `<div class="mr"><b>Reactie van de makers:</b> ${esc(m.reactie)}</div>` : ""}</div>`;
+}
+function mineRender() {
+  $("#mineList").innerHTML = mine.meldingen.length ? mine.meldingen.map(mineRow).join("")
+    : `<p class="muted" style="margin:0">Nog niets verstuurd vanaf deze computer. Gebruik Probleem melden of Idee voorstellen in dit menu.</p>`;
+  $("#mineChecked").textContent = mine.checked ? "Bijgewerkt: " + new Date(mine.checked * 1000).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+}
+async function mineOpen() {
+  await mineLoad(); mineRender(); $("#dlgMine").showModal();
+  if (mine.nieuw && !viewOnly()) await post("/api/meldingen/gezien", {});   // groen getal weg (de bolletjes blijven tot het venster dicht is)
+}
+let mineFixedNow = [];
+function mineFixedCheck() {     // na het bijwerken: één keer zeggen dat een melding in deze (of een eerdere) versie is opgelost
+  const cur = upd.current;
+  mineFixedNow = verKnown(cur) && !viewOnly() ? mine.meldingen.filter(m => m.status === "opgelost" && !m.na_update
+    && verKnown(m.opgelost_in) && verCmp(m.opgelost_in, cur) <= 0) : [];
+  const box = $("#mineFixed");
+  box.hidden = !mineFixedNow.length || !$("#updNote").hidden;
+  if (box.hidden) return;
+  const m = mineFixedNow[0], here = verCmp(m.opgelost_in, cur) === 0;
+  $("#mineFixedT").textContent = mineFixedNow.length > 1 ? `${mineFixedNow.length} van je meldingen zijn opgelost`
+    : `Je ${m.soort === "idee" ? "idee is gemaakt" : "melding is opgelost"} ${here ? "in deze versie" : "in " + m.opgelost_in}`;
+  $("#mineFixedI").innerHTML = mineFixedNow.map(x => `<code>${esc(x.nummer)}</code> · ${esc(x.tekst)}`).join("<br>");
+  $("#mineFixedR").innerHTML = mineFixedNow.length === 1 && m.reactie ? `<b>Reactie:</b> ${esc(m.reactie)}` : "";
+}
+async function mineFixedDone() {
+  const nrs = mineFixedNow.map(m => m.nummer);
+  $("#mineFixed").hidden = true;
+  if (nrs.length) await post("/api/meldingen/gezien", { update: nrs });
+}
+$("#btnMine").onclick = () => mineOpen();
+$("#mineClose").onclick = () => $("#dlgMine").close();
+$("#mineFixedOk").onclick = () => mineFixedDone();
+$("#mineFixedOpen").onclick = async () => { await mineFixedDone(); mineOpen(); };
+mineLoad();
+
 /* ================= 🧑 Probleem melden / Idee voorstellen (Hulp-menu) =================
    Er gaat alleen iets weg na een klik op Versturen; het venster zegt dat duidelijk en toont vooraf wat er meegaat. */
 let rpKind = "probleem", rpTimer = 0;
@@ -6290,6 +6399,7 @@ const TOUR_STEPS = [
   { target: ["#btnUpd"], menu: "main", title: ic("refresh") + " Op updates controleren", text: () => `<p>Kijkt meteen of er een nieuwe versie van PTZ Control is. De app doet dit ook zelf, elke 6 uur.</p>` },
   { target: ["#btnReport"], menu: "main", title: ic("flag") + " Probleem melden", text: () => `<p>Gaat er iets mis? Beschrijf het hier. Je kiest zelf wat er meegaat (activiteitenlog, meetlog, instellingen) en ziet vooraf precies wat er verstuurd wordt. Namen, adressen en wachtwoorden gaan nooit mee.</p><p>Er gaat pas iets naar de makers als je op <b>Versturen</b> klikt. Je krijgt een meldingsnummer.</p>` },
   { target: ["#btnIdea"], menu: "main", title: ic("bulb") + " Idee voorstellen", text: () => `<p>Een wens voor PTZ Control? Kies waar het over gaat en beschrijf je idee. Alleen je tekst gaat mee, tenzij je zelf je instellingen meestuurt.</p>` },
+  { target: ["#btnMine"], menu: "main", title: ic("inbox") + " Mijn meldingen", text: () => `<p>Hier zie je wat de makers met je meldingen en ideeën doen: <b>Bekeken</b>, <b>Gepland</b> of <b>Opgelost in</b> een versie, soms met een reactie. Een groen getal betekent dat er iets nieuws is.</p><p>Is iets opgelost in een nieuwe versie, dan staat dat ook in de melding over die update.</p>` },
   { target: ["#updNote"], show: () => { updPreview = true; updRender(); }, hide: () => { updPreview = false; updRender(); },
     title: ic("circle-up") + " Nieuwe versie", text: () => `<p>Is er een nieuwe versie, dan verschijnt <b>rechtsonder</b> zo'n melding met wat er nieuw is.</p>
       <ul><li><b>Nu bijwerken</b>: de app werkt zichzelf bij en start opnieuw (ca. 10 seconden geen bediening, dus niet tijdens een dienst).</li>
