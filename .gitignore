@@ -26,3 +26,10 @@ activiteit.log
 activiteit.log.tmp
 volgen.csv
 volgen.1.csv
+
+# statistiek (telemetrie.py): token + wachtrij
+telemetrie.json
+/telemetrie/
+cloudflare/statistiek/node_modules/
+cloudflare/statistiek/.wrangler/
+cloudflare/statistiek/.dev.vars

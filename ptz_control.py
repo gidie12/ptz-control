@@ -41,6 +41,7 @@ import updater as _updater  # noqa: E402
 import midi as _midi  # noqa: E402
 import liederen as _liederen  # noqa: E402
 import actlog as _actlog  # noqa: E402
+import telemetrie as _telem  # noqa: E402
 import oefen as _oefen  # noqa: E402
 import wininstall as _wininstall  # noqa: E402
 from urllib.parse import unquote  # noqa: E402
@@ -384,6 +385,9 @@ def describe_request(path, body, code, resp):
         msg = "Videomixer-instellingen gewijzigd"
     elif path == "/api/liederen/config":
         msg = "Liederen-instellingen gewijzigd"
+    elif path == "/api/telemetrie/config":
+        on = (resp or {}).get("enabled") if isinstance(resp, dict) else None
+        msg = "Statistiek " + ("aangezet" if on else "uitgezet" if on is False else "instellen")
     elif path == "/api/midi/record":
         msg = "Verkenning videomixer " + ("gestart" if body.get("on") else "gestopt")
     elif path == "/api/backup/restore":
@@ -458,6 +462,35 @@ def _restart():
 
 
 UPD = _updater.Updater(HERE, FROZEN, RES_DIR, DATA_DIR, broadcast, _restart)
+
+
+# ---------------------------------------------------------------- 🧑 statistiek (anoniem, naar je eigen Worker)
+def _telem_info():
+    """Cijfers voor het dagelijkse seintje: geen namen, adressen of geheimen."""
+    cfg = load_config()
+    cams = cfg.get("cameras") or []
+    lied = _liederen.norm_cfg(cfg.get("liederen"))
+    return {"soort": UPD.snapshot().get("mode") or ("app" if FROZEN else "bron"),
+            "cameras": len(cams), "workspaces": len(WS["list"]),
+            "profielen": 1 + len(cfg.get("pad_profiles") or []),
+            "functies": {"videomixer": bool(_midi.norm_cfg(cfg.get("midi")).get("enabled")),
+                         "propresenter": bool(lied["pp"]["enabled"]),
+                         "liederenlijst": bool(lied["voordienst"]["enabled"]),
+                         "youtube": bool((cfg.get("youtube") or {}).get("channel")),
+                         "pincode": pin_set(), "volgen_beschikbaar": not tracking_error(),
+                         "pan_grenzen": sum(1 for c in cams if c.get("track_limits"))}}
+
+
+def _telem_cams():
+    return [c.get("name") or c.get("id") for c in (load_config().get("cameras") or [])]
+
+
+TEL = _telem.Telemetry(DATA_DIR, lambda: UPD.snapshot().get("current"), _telem_info, lambda: bool(TRACKERS),
+                       _telem_cams, None, broadcast,
+                       lambda msg, kind: ACTLOG.add(msg, kind, who="Statistiek"),
+                       # 🧑 adres + token nooit in de UI: ingebouwd in een release (statistiek.json in RES_DIR) of
+                       # PTZ_STAT_URL/PTZ_STAT_TOKEN; dan standaard aan, de app kan het alleen uitzetten
+                       builtin=_telem.load_builtin(RES_DIR))
 
 
 # ---------------------------------------------------------------- helpers
@@ -896,6 +929,8 @@ def do_action(cam, action, args, info=None):
         HAND_MOVING.discard((cam["id"], "move"))
     if action in ("move", "home"):        # zoom/focus tellen niet als aangepast
         mark_adjusted(cam["id"])
+    if action == "preset_call":
+        TEL.count("presets")
     if action in ("zoom", "home", "preset_call") and (action != "zoom" or args.get("dir") == "stop"):
         with ZOOM_LOCK:                   # zoom veranderd: oude meting telt niet meer
             ZOOM.setdefault(cam["id"], {})["t"] = 0
@@ -1212,6 +1247,7 @@ TRACK_LOG = os.environ.get("PTZ_TRACK_LOG", "1") != "0"
 # tegen de vele inquiries kunnen). De regelaar volgt dan op schatting; met pan-grenzen wordt er toch gelezen.
 TRACK_POLL = os.environ.get("PTZ_TRACK_POLL", "1") != "0"
 TRACK_LOG_PATH = os.path.join(DATA_DIR, "volgen.csv")
+TEL.meetlog_path = TRACK_LOG_PATH if TRACK_LOG else None
 
 
 def tracking_error():
@@ -1768,8 +1804,24 @@ def stop_tracking(cam_id, halt=True, quiet=False):
         t.stop(halt=halt)
         t.join(timeout=1.0)  # wacht tot de lopende detectie klaar is, zodat er geen pan meer achteraan komt
         save_learned(cam_id, force=True)
+        telem_session(t)
     if not quiet and (t or TRACK_STATUS.get(cam_id, {}).get("on")):
         _track_status(cam_id, on=False, status="uit", problem=False, detail="", picked=False)
+
+
+def telem_session(t):
+    """🧑 Samenvatting van deze volgsessie naar de statistiek (alleen als die aan staat, en na ≥ 10 s volgen).
+    De camera heet daar *Camera n* (plek in de lijst), nooit zijn naam."""
+    if not TEL.active():
+        return
+    try:
+        ids = [c.get("id") for c in (load_config().get("cameras") or [])]
+        n = ids.index(t.cam_id) + 1 if t.cam_id in ids else 0
+        s = t.summary({"camera": f"Camera {n}" if n else "Camera ?", "oefenstand": PRACTICE["on"]})
+        if s.get("gemeten_s", 0) >= 10:
+            TEL.session(s)
+    except Exception:  # noqa: BLE001
+        pass      # statistiek mag het stoppen nooit hinderen
 
 
 def follow_after_preset(cam, delay=2.5):
@@ -2570,6 +2622,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {**MIDI.snapshot(), "config": _midi.norm_cfg(_midi_cfg())})
         if u.path == "/api/liederen":
             return self._send(200, {**LD.snapshot(), "config": _liederen.public_cfg(_liederen_cfg())})
+        if u.path == "/api/telemetrie":
+            return self._send(200, TEL.public())
         if u.path == "/api/midi/log":
             seq = int(parse_qs(u.query).get("since", ["0"])[0] or 0)
             return self._send(200, MIDI.log_since(seq))
@@ -2900,6 +2954,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "config": _liederen.public_cfg(cfg["liederen"])})
         if u.path == "/api/liederen/check":
             return self._send(200, {"ok": True, **LD.check_now()})
+        if u.path == "/api/telemetrie/config":
+            try:
+                return self._send(200, {"ok": True, **TEL.set_cfg(body)})
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+
         if u.path == "/api/midi/fake_press" and _midi.FAKE:   # alleen met PTZ_MIDI_FAKE (tests)
             if "fader" in body:
                 _midi.FAKE.fader(clamp(body.get("fader"), 0, 127))
@@ -3401,6 +3461,7 @@ def main():
     UPD.start()
     MIDI.start()
     LD.start()
+    TEL.start()
     threading.Thread(target=camstatus_loop, daemon=True, name="camstatus").start()
     if os.environ.get("PTZ_AUTOBK", "").lower() not in ("0", "uit", "off"):
         threading.Thread(target=autobackup_loop, daemon=True, name="autobackup").start()

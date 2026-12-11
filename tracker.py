@@ -1126,7 +1126,7 @@ class TrackLog:
     (ruim 2,5 uur volgen met twee camera's) schuift het bestand door naar `<naam>.1.csv` en begint een nieuw."""
     COLS = ("tijd;klok;camera;x;afwijking;beeld_v;persoon_v;camera_v;gewenst_v;beeldhoek;gain;vertraging;stap;rand;"
             "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms;gebaar;"
-            "x_ruw;personen;keus;beeld_leeftijd_ms;commando_ms;pan_ruw;pan_leeftijd_ms;zoom_ruw")
+            "x_ruw;personen;keus;beeld_leeftijd_ms;commando_ms;pan_ruw;pan_leeftijd_ms;zoom_ruw;sessie")
     HEAD = "\ufeff" + COLS + "\n"
     MAX_LINES = 150000
     RETRY = 30.0         # s wachten na een schrijffout (bestand open in Excel op Windows) voor we het opnieuw proberen
@@ -1186,7 +1186,7 @@ class TrackLog:
                         n(d.get("proc_ms", 0), 0), str(d.get("arm", 0)),
                         opt(d.get("x_raw"), 3), opt(d.get("people"), 0), d.get("pick", ""),
                         opt(d.get("frame_ms"), 0), opt(d.get("cmd_ms"), 0), opt(d.get("pan_raw"), 0),
-                        opt(d.get("pan_ms"), 0), opt(d.get("zoom_raw"), 0)]) + "\n"
+                        opt(d.get("pan_ms"), 0), opt(d.get("zoom_raw"), 0), str(d.get("session", ""))]) + "\n"
         with self.lock:
             if self.failed_at is not None and clock() - self.failed_at < self.RETRY:
                 return
@@ -1220,6 +1220,111 @@ def track_log(path):
     if path not in _LOGS:
         _LOGS[path] = TrackLog(path)
     return _LOGS[path]
+
+
+# ---------------------------------------------------------------- samenvatting van één keer volgen
+class SessionStats:
+    """🧑 Samenvatting van één volgsessie (één keer volgen aan → uit, per camera), om te zien of het volgen per
+    versie beter wordt. Dezelfde maten als `docs/tools/volg_test.py`, maar dan in de kerk gemeten:
+    buiten = deel van de tijd dat het midden van de persoon buiten het volgkader staat, kwijt = (bijna) uit beeld
+    (midden < 2 % of > 98 %), afw = gemiddelde afstand tot de doelpositie (beeldbreedte), omk = richtingwissels
+    van de camera per minuut. Alles naar tijd gewogen (beelden komen niet precies gelijk binnen). Anoniem: geen
+    beelden, namen of gezichten."""
+    GAP = 1.0      # s: langer tussen twee beelden telt als 'geen beeld', niet als gemeten tijd
+
+    def __init__(self, session):
+        self.session = session
+        self.t0 = clock()
+        self.started = time.time()
+        self.last = None
+        self.n = 0
+        self.secs = 0.0          # tijd met een bekeken beeld
+        self.seen = 0.0          # waarvan met de persoon in beeld
+        self.out = self.lost = self.err = 0.0
+        self.top = 0.0           # tijd op de hoogste snelheidsstap
+        self.pos = 0.0           # tijd dat de regelaar met de gemeten camerapositie rekende
+        self.fov = 0.0           # beeldhoek × tijd
+        self.people = 0.0        # aantal personen × tijd
+        self.det = self.frame_age = 0.0
+        self.cmd_sum, self.cmd_n = 0.0, 0
+        self.cmds = self.rev = 0
+        self.switches = self.waits = self.unsure = self.arm = 0
+        self.last_dir = 0
+        self.sent = None
+        self.top_step = 1
+
+    def frame(self, now, cx=None, fc=None, dbg=None, sent=None, people=0, note="", det_ms=0.0,
+              frame_ms=None, cmd_ms=None, top=1):
+        """Eén bekeken beeld; cx = midden van de gevolgde persoon (beeldbreedte) of None als hij niet gezien is."""
+        dt = 0.0 if self.last is None else now - self.last
+        self.last = now
+        if dt > self.GAP:
+            dt = 0.0
+        self.n += 1
+        self.secs += dt
+        self.det += det_ms
+        self.people += people * dt
+        self.top_step = top
+        if frame_ms is not None:
+            self.frame_age += frame_ms
+        if cmd_ms is not None:
+            self.cmd_sum += cmd_ms
+            self.cmd_n += 1
+        if note == "wissel":
+            self.switches += 1
+        elif note == "wacht":
+            self.waits += 1
+        elif note == "twijfel":
+            self.unsure += 1
+        if cx is not None and fc:
+            self.seen += dt
+            self.out += dt * (cx < fc["l"] or cx > fc["r"])
+            self.lost += dt * (cx < 0.02 or cx > 0.98)
+            self.err += dt * abs(cx - fc["x"])
+        if dbg:
+            self.fov += dt * float(dbg.get("fov") or 0)
+            self.pos += dt * bool(dbg.get("pos"))
+            self.arm += int(dbg.get("arm") or 0)
+        if sent is not None and sent != "?" and sent != self.sent:
+            self.cmds += 1
+            d = (sent > 0) - (sent < 0)
+            if d and self.last_dir and d != self.last_dir:
+                self.rev += 1
+            self.last_dir = d or self.last_dir
+            self.sent = sent
+        if sent not in (None, "?") and abs(sent) >= top:
+            self.top += dt
+
+    def summary(self, ctrl=None, extra=None):
+        """Samenvatting als dict (getallen afgerond); `extra` = instellingen (versie, afstelling, …)."""
+        total = clock() - self.t0
+        sec, seen = max(self.secs, 1e-6), max(self.seen, 1e-6)
+        mins = max(self.secs / 60.0, 1e-6)
+
+        def pct(v, of):
+            return round(100.0 * v / of, 1)
+        out = {"sessie": self.session, "start": int(self.started), "duur_s": round(total, 1),
+               "gemeten_s": round(self.secs, 1), "beelden": self.n,
+               "fps": round(self.n / max(total, 1e-6), 2),
+               "geen_beeld_pct": pct(max(0.0, total - self.secs), max(total, 1e-6)),
+               "in_beeld_pct": pct(self.seen, sec),
+               "buiten_pct": pct(self.out, seen), "kwijt_pct": pct(self.lost, seen),
+               "afwijking": round(self.err / seen, 3),
+               "omk_min": round(self.rev / mins, 2), "cmd_min": round(self.cmds / mins, 2),
+               "max_stap_pct": pct(self.top, sec), "positie_pct": pct(self.pos, sec),
+               "beeldhoek": round(self.fov / sec, 1) if self.fov else None,
+               "personen": round(self.people / sec, 2),
+               "wissels": self.switches, "wacht": self.waits, "twijfel": self.unsure, "gebaar": self.arm,
+               "detectie_ms": round(self.det / max(self.n, 1), 1),
+               "beeld_leeftijd_ms": round(self.frame_age / max(self.n, 1), 1),
+               "commando_ms": round(self.cmd_sum / self.cmd_n, 1) if self.cmd_n else None}
+        if ctrl is not None:
+            out.update({"gain": round(ctrl.gain, 3), "vertraging": round(ctrl.lat, 2),
+                        "gain_gemeten": bool(ctrl.gain_known), "uit_geheugen": bool(ctrl.from_memory),
+                        "graden_per_stap": {str(k): round(v, 2) for k, v in sorted(ctrl.spd.items())}})
+        if extra:
+            out.update(extra)
+        return out
 
 
 # ---------------------------------------------------------------- tracker per camera
@@ -1260,6 +1365,8 @@ class CameraTracker(threading.Thread):
         self.switch = None         # (x, sinds) van een ander die beter lijkt te passen (zie _steady)
         self.pick_note = ""        # meetlog: "", "twijfel", "wacht" (wissel tegengehouden), "wissel"
         self.cmd_ms = None         # meetlog: duur van het laatst verstuurde commando
+        self.session = os.urandom(4).hex()     # sessie-id (meetlog-kolom `sessie`, samenvatting)
+        self.stats = SessionStats(self.session)
         self.MAX_FPS = tune["fps"]
         self.frame_cfg = norm_frame(settings.get("frame") or DEFAULT_FRAME)
         self.log = track_log(settings.get("log"))
@@ -1620,16 +1727,35 @@ class CameraTracker(threading.Thread):
                 LEARNED[self.cam_id] = lr
         return step, dbg
 
+    def _sent_signed(self):
+        """Wat er nu naar de camera gaat als stap met teken in commando-ruimte (zoals `stap`), of '?' (mislukt)."""
+        sent = self.sent
+        v = "?" if sent == "?" else 0 if not sent else (sent[1] if sent[0] == "right" else -sent[1])
+        if self.invert and isinstance(v, int):
+            v = -v
+        return v
+
+    def summary(self, extra=None):
+        """Samenvatting van deze volgsessie (SessionStats) met de afstelling erbij."""
+        with self.ctrl_lock:
+            c = self.ctrl
+            tune = {"snelheid": c.k, "loopdrempel": c.walk_min, "curve": (c.curve or {}).get("mode"),
+                    "max_stap": c.max_speed, "detecties_max": self.MAX_FPS}
+            s = self.stats.summary(c, dict(extra or {}))
+        fc = self.frame_cfg
+        s.update({"afstelling": tune, "kader_breedte": round(fc["r"] - fc["l"], 3), "kader_x": round(fc["x"], 3),
+                  "detector": getattr(self.detector, "kind", ""), "aangeklikt": bool(self.picked),
+                  "gezicht": bool(self.face_refs), "grenzen": bool(self.poller and self.poller.limits)})
+        return s
+
     def _log(self, dbg, timing, raw=None):
         """Regel in het meetlog, ná het commando: met wat er echt verstuurd is (een grens kan het tegenhouden)
         en hoe lang detectie en verwerking duurden."""
         if not self.log or not dbg:
             return
-        sent = self.sent
         d = dict(dbg)
-        d["sent"] = "?" if sent == "?" else 0 if not sent else (sent[1] if sent[0] == "right" else -sent[1])
-        if self.invert and isinstance(d["sent"], int):
-            d["sent"] = -d["sent"]     # commando-ruimte, zoals `stap`
+        d["sent"] = self._sent_signed()
+        d["session"] = self.session
         lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
         d["limit"] = "" if not lim else "links" if lim == "left" else "rechts"
         d["det_ms"], d["proc_ms"] = timing
@@ -1736,10 +1862,16 @@ class CameraTracker(threading.Thread):
                 raw = {"x_raw": hit[0], "people": sum(1 for p in people if p[3] > self.MIN_HEIGHT),
                        "pick": self.pick_note, "frame_ms": (clock() - ts) * 1000, "cmd_ms": self.cmd_ms}
                 self._log(dbg, (det_ms, (clock() - last_det) * 1000 - det_ms), raw)
+                self.stats.frame(now, hit[0], self.frame_cfg, dbg, self._sent_signed(), raw["people"],
+                                 self.pick_note, det_ms, raw["frame_ms"], self.cmd_ms, self.ctrl.max_speed)
                 base = "volgt gekozen persoon" if self.picked else "volgt"
                 lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
                 self._status(base + (f" · grens {'links' if lim == 'left' else 'rechts'} bereikt" if lim else ""))
-            elif now - self.last_seen > self.LOST_STOP:
+            else:
+                self.stats.frame(now, None, people=sum(1 for p in people if p[3] > self.MIN_HEIGHT),
+                                 note=self.pick_note, det_ms=det_ms, sent=self._sent_signed(),
+                                 top=self.ctrl.max_speed)
+            if not hit and now - self.last_seen > self.LOST_STOP:
                 self._hold()
                 with self.lock:
                     waiting = self.pending is not None
