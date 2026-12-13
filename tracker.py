@@ -622,8 +622,8 @@ LEARNED = {}   # cam_id -> wat de regelaar over de camera leerde (`PanFollower.l
 
 
 def norm_learned(v):
-    """Geleerde draairichting en -snelheid van een camera (uit cameras.json): {sign, gain, spd: {stap: graden/s}}
-    of None als er niets bruikbaars in staat."""
+    """Geleerde draairichting en -snelheid van een camera (uit cameras.json): {sign, gain, spd: {stap: graden/s}},
+    plus `fov_k` (gemeten correctie op de beeldhoek) als die er is; None als er niets bruikbaars in staat."""
     if not isinstance(v, dict):
         return None
     try:
@@ -641,7 +641,14 @@ def norm_learned(v):
             continue
         if 1 <= k <= 24 and 0.05 <= d <= 120:
             spd[k] = round(d, 3)
-    return {"sign": sign, "gain": round(gain, 3), "spd": spd}
+    out = {"sign": sign, "gain": round(gain, 3), "spd": spd}
+    try:
+        fk = float(v.get("fov_k") or 0)
+    except (TypeError, ValueError):
+        fk = 0.0
+    if PanFollower.FOV_K[0] <= fk <= PanFollower.FOV_K[1]:
+        out["fov_k"] = round(fk, 3)
+    return out
 
 
 class Core:
@@ -715,6 +722,9 @@ class PanFollower:
     CAREFUL = 2        # hoogste snelheidsstap zolang de echte snelheid nog niet gemeten is
     MIN_CORRECT = 0.15  # buiten het kader: vanaf zoveel van een stap al de kleinste stap (Churchfront, 22 nov 2026:
                         # afronden naar stilstaan liet ingezoomd een kleine afwijking nooit herstellen)
+    FADE = 0.12        # staat hij zoveel (deel van het beeld) achter de doelpositie terwijl hij 'loopt', dan telt
+                       # zijn loopsnelheid niet meer mee: de camera is hem dan al voorbij (meetlog 13 dec 2026)
+    FOV_K = (0.25, 5.0)  # grenzen van de gemeten correctie op de beeldhoek uit de zoom
 
     def __init__(self, max_speed=6, tune=None, gain=None, learned=None):
         self.max_speed = max(1, int(max_speed))
@@ -725,6 +735,9 @@ class PanFollower:
         # gemeten graden/s per snelheidsstap (alleen met positie): de stappen van een PTZ-camera lopen niet
         # gelijk op (meetlog uit de kerk: stap 1 ≈ 1,7 en stap 6 ≈ 7,6 graden/s)
         self.spd = {}
+        # gemeten correctie op de beeldhoek uit de zoom (fov_of is een schatting voor een 20x-lens; meetlog Camera 3,
+        # 13 dec 2026: het beeld bleek een stuk breder). Wordt per camera onthouden: hoort bij het model/de lens.
+        self.fov_k, self.fov_k_known = 1.0, False
         self.from_memory = False   # begonnen met wat een vorige keer geleerd is
         lr = norm_learned(learned)
         if lr:
@@ -733,7 +746,10 @@ class PanFollower:
             self.sign, self._votes = lr["sign"], lr["sign"]
             self.gain, self.gain_known = lr["gain"], True
             self.spd = dict(lr["spd"])
+            if lr.get("fov_k"):
+                self.fov_k, self.fov_k_known = lr["fov_k"], True
             self.from_memory = True
+        self.zoom_fov = WIDE_FOV   # beeldhoek volgens de zoom, zonder correctie
         self.fov = WIDE_FOV
         self.fov_known = False # is de zoom (dus de beeldhoek) ooit gelezen? Zo niet: positie niet bruikbaar
         self.sent = 0          # laatst gegeven snelheidsstap, met teken
@@ -778,7 +794,8 @@ class PanFollower:
     def observe(self, polls, zoom, zoom_max=16384):
         """Nieuwe positiemetingen [(tijd, pan)]: beeldhoek, telrichting en echte draaisnelheid leren."""
         if zoom is not None:
-            self.fov, self.fov_known = fov_of(zoom, zoom_max), True
+            self.zoom_fov, self.fov_known = fov_of(zoom, zoom_max), True
+            self.fov = self.zoom_fov * self.fov_k
         if not self.fov_known:
             return          # geen beeldhoek: volgen op schatting (alles wordt dan aan het beeld gemeten)
         for t, pan in polls:
@@ -861,8 +878,11 @@ class PanFollower:
         """Wat de regelaar over deze camera weet, om te onthouden (alleen echt gemeten, met positie)."""
         if not (self.sign and self.gain_known and self.uses_position()):
             return None
-        return {"sign": self.sign, "gain": round(self.gain, 3),
-                "spd": {str(k): round(v, 3) for k, v in sorted(self.spd.items())}}
+        out = {"sign": self.sign, "gain": round(self.gain, 3),
+               "spd": {str(k): round(v, 3) for k, v in sorted(self.spd.items())}}
+        if self.fov_k_known:
+            out["fov_k"] = round(self.fov_k, 3)
+        return out
 
     def _cam_rate(self, now, polls):
         """Hoe snel de camera draaide (beeldbreedte/s) toen het beeld van nu gemaakt werd."""
@@ -906,7 +926,9 @@ class PanFollower:
         draaisnelheid) valt het draaien van de camera precies weg; anders blijft elke start en stop van de camera
         als knik zichtbaar. Alleen als de camera in die tijd duidelijk van snelheid veranderde en één uitkomst
         duidelijk het best past.
-        - Met positie: de camerastand is gemeten, alleen de vertraging wordt gezocht.
+        - Met positie: de camerastand is gemeten (in graden). Per vertraging wordt uitgerekend hoe breed het beeld
+          echt is (de factor die het draaien van de camera het best uit het beeld wegstreept): dat corrigeert de
+          beeldhoek uit de zoom (`fov_k`), die bij een andere lens dan 20x flink kan afwijken.
         - Zonder positie: de camerastand is wat we zelf vroegen (in stappen); de draaisnelheid per stap (`gain`,
           dan met de onbekende zoom erin) wordt per vertraging uitgerekend als de waarde die het best past."""
         self.obs.append((now, x))
@@ -948,10 +970,9 @@ class PanFollower:
         for c in cands:
             cr = rest([pos(t - c) for t, _ in self.obs])
             cc = sum(v * v for v in cr) / n
-            if measured:
-                g = 1.0
-            else:
-                g = -sum(a * b for a, b in zip(xr, cr)) / (cc * n) if cc > 1e-9 else 0.0
+            # welke schaal het draaien van de camera het best uit het beeld wegstreept: zonder positie de
+            # draaisnelheid per stap, met positie de verhouding geschatte ÷ echte beeldbreedte
+            g = -sum(a * b for a, b in zip(xr, cr)) / (cc * n) if cc > 1e-9 else 0.0
             gains.append(g)
             res.append(sum((a + g * b) ** 2 for a, b in zip(xr, cr)) / n if cc >= 0.0004 * (1 if measured else 0.05)
                        else float("inf"))
@@ -969,18 +990,26 @@ class PanFollower:
         cur = res[ci]
         lat_ok = best == ci or cur == float("inf") or res[best] <= cur * (0.4 if cands[best] > self.lat else 0.85)
         if not lat_ok:
-            if measured or cur == float("inf"):
+            if cur == float("inf"):
                 return
-            best = ci       # de vertraging blijft staan; de draaisnelheid is bij de huidige schatting wel te meten
+            best = ci       # de vertraging blijft staan; de schaal is bij de huidige schatting wel te meten
         finite = sorted(r for r in res if r != float("inf"))
         if res[best] >= 0.5 * finite[len(finite) // 2]:
             return          # geen duidelijke winnaar
-        if measured:
-            self._lat_to(cands[best])
-            return
         g = gains[best]
         moved = sum(v * v for v in xr) / n
-        if not 0.05 <= g <= 25.0 or moved < 0.0001 or res[best] > 0.3 * moved:
+        explains = moved >= 0.0001 and res[best] <= 0.3 * moved   # de camera verklaart ≥ 70% van het beeld
+        if measured:
+            if explains and 0.2 <= g <= 5.0:
+                # g < 1: het beeld schuift minder dan verwacht, dus het beeld is breder dan de zoom zegt
+                lo, hi = self.FOV_K
+                self.fov_k = max(lo, min(hi, self.fov_k * (1.0 / g) ** (0.5 if not self.fov_k_known else 0.3)))
+                self.fov_k_known = True
+                self.fov = self.zoom_fov * self.fov_k
+            if lat_ok:
+                self._lat_to(cands[best])
+            return
+        if not 0.05 <= g <= 25.0 or not explains:
             return          # het draaien van de camera verklaart het beeld niet (de persoon bewoog zelf)
         self.gain += (g - self.gain) * (0.5 if not self.gain_known else 0.3)
         self.gain_known = True
@@ -1064,10 +1093,17 @@ class PanFollower:
             e1, e2 = here - w / 2, here + w / 2
             dead = max(self.MIN_DEAD, (tx - l - w / 2) if ex < 0 else (r - tx - w / 2))
             outside = (e1 < l or e2 > r) and abs(ex) > self.MIN_DEAD
+        stop_zone = max(self.STOP_AT, dead * 0.5)
         if outside or walk != 0 or urgency > 0:
             self.panning = True
-        elif abs(ex) < max(self.STOP_AT, dead * 0.5) and walk == 0:
+        elif abs(ex) < stop_zone and walk == 0:
             self.panning = False
+        # loopt hij (volgens de schatting) de ene kant op maar staat hij al aan de andere kant van de doelpositie,
+        # dan is de camera hem voorbij: zijn loopsnelheid telt dan steeds minder mee. Anders blijft de camera
+        # doordraaien op een loopsnelheid die (deels) uit een verkeerd geschatte camerasnelheid komt.
+        ff = walk
+        if walk * ex < 0:
+            ff = walk * max(0.0, 1.0 - abs(ex) / self.FADE)
 
         # gevraagde camerasnelheid (beeldbreedte/s): zijn eigen snelheid plus een zachte trek naar de
         # doelpositie (harder bij de rand). Optrekken begrensd, zodat een beweging rustig begint.
@@ -1079,7 +1115,7 @@ class PanFollower:
             kp = min(2.5, min(1.6, self.CORRECTION * k) * (1 + 1.5 * urgency))
             # trek naar de doelpositie volgens de curve (standaard = recht evenredig: kp · ex)
             pull = kp * CURVE_SPAN * curve_at(self.curve, abs(ex) / CURVE_SPAN)
-            want = walk + (pull if ex > 0 else -pull)
+            want = ff + (pull if ex > 0 else -pull)
             accel = (16.0 if urgency > 0.3 else 8.0 * max(1.0, k)) * dt_frame
             decel = 16.0 * max(1.0, k) * dt_frame
             prev = self.rate
@@ -1095,7 +1131,10 @@ class PanFollower:
         raw = frac if self.rate >= 0 else -frac
         a = abs(raw)
         keep = self.sent != 0 and (self.sent > 0) == (raw > 0)     # loopt al die kant op: niet meteen stoppen
-        if self.panning and outside and a >= self.MIN_CORRECT:
+        # nog niet op de doelpositie en de gevraagde snelheid wijst erheen: minstens de kleinste stap, tot hij
+        # in de stopzone is (anders bleef hij 'draaien' op stap 0 met een vaste afwijking, meetlog 13 dec 2026)
+        toward = abs(ex) > stop_zone and raw * ex > 0
+        if self.panning and (outside or toward) and a >= self.MIN_CORRECT:
             n = max(1, min(top, int(round(a))))
         elif a < (0.25 if keep else 0.5):
             n = 0
@@ -1114,7 +1153,7 @@ class PanFollower:
             self._stuck = None
         self._set(now, step)
         self.dbg = {"x": here, "err": ex, "img_v": self.img_v, "move": self.move, "cam": cam, "want": want,
-                    "fov": self.fov, "gain": self.gain, "lat": self.lat, "step": step,
+                    "fov": self.fov, "fov_k": self.fov_k, "gain": self.gain, "lat": self.lat, "step": step,
                     "pos": self.uses_position(), "urgency": urgency,
                     "panning": int(self.panning), "x1": x1, "x2": x2}
         return step
@@ -1426,6 +1465,8 @@ class CameraTracker(threading.Thread):
             c = self.ctrl
             c.sign, c._votes, c.spd, c.from_memory = 0, 0, {}, False
             c.gain, c.gain_known = 1.0, False
+            c.fov_k, c.fov_k_known = 1.0, False
+            c.fov = c.zoom_fov
             if self.cam_id:
                 LEARNED.pop(self.cam_id, None)
         self._status(self.status, force=True)

@@ -10,6 +10,7 @@ Back-up en herstel voor PTZ Control.
 Alles via VISCA over TCP (standaard poort 5678), ook bij camera's die verder HTTP-CGI gebruiken.
 LET OP: uitlezen en terugzetten van presetposities laat de camera's bewegen.
 """
+import re
 import socket
 import time
 
@@ -100,6 +101,36 @@ def read_pan(sock):
     pt = visca_inq(sock, "81 09 06 12 FF")
     pn = 5 if len(pt) >= 9 else 4
     return signed(nib(pt[:pn]), 4 * pn)
+
+
+def read_version(sock):
+    """Welke camera is dit? VISCA CAM_VersionInq `81 09 00 02 FF` → `y0 50 GG GG HH HH JJ JJ KK FF`:
+    fabrikant-ID, model-ID, ROM-versie (hele bytes, geen nibbles). ⚠️ Standaard Sony-VISCA; op hun PTZOptics niet getest."""
+    p = visca_inq(sock, "81 09 00 02 FF")
+    if len(p) < 6:
+        raise ViscaError("onverwacht antwoord op de versie-opvraag")
+    return {"vendor_id": p[0:2].hex().upper(), "model_id": p[2:4].hex().upper(), "rom": p[4:6].hex().upper()}
+
+
+# HTTP: `param.cgi?get_device_conf` geeft regels `sleutel="waarde"`. ⚠️ Welke sleutels de camera's in de kerk geven
+# is niet bekend; alleen deze worden gebruikt (geen apparaatnaam, serienummer of MAC: die gaan nooit naar de statistiek).
+HTTP_MODEL_KEYS = ("device_model", "devtype", "model", "model_name", "sku", "device_swi")
+HTTP_FIRMWARE_KEYS = ("versioninfo", "soft_version", "firmware", "firmware_version", "version")
+
+
+def parse_device_conf(text):
+    """`sleutel="waarde"`-regels (of `sleutel=waarde`) → {model, firmware}; leeg als er niets bruikbaars in staat."""
+    vals = {}
+    for m in re.finditer(r'([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"?([^"\r\n]*)"?', text or ""):
+        vals.setdefault(m.group(1).lower(), m.group(2).strip())
+    out = {}
+    for out_key, keys in (("model", HTTP_MODEL_KEYS), ("firmware", HTTP_FIRMWARE_KEYS)):
+        for k in keys:
+            v = vals.get(k)
+            if v and len(v) <= 80:
+                out[out_key] = v
+                break
+    return out
 
 
 def read_position(sock):

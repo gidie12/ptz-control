@@ -513,7 +513,9 @@ def _telem_info():
                          "liederenlijst": bool(lied["voordienst"]["enabled"]),
                          "youtube": bool((cfg.get("youtube") or {}).get("channel")),
                          "pincode": pin_set(), "volgen_beschikbaar": not tracking_error(),
-                         "pan_grenzen": sum(1 for c in cams if c.get("track_limits"))}}
+                         "pan_grenzen": sum(1 for c in cams if c.get("track_limits"))},
+            # 🧑 cameratype per camera (Camera 1, 2, … = plek in de lijst), None = nog niet bekend
+            "camera_modellen": [caminfo_public(c) for c in cams]}
 
 
 def _telem_cams():
@@ -582,7 +584,8 @@ def report_attachments(want):
                              "inlog": bool(c.get("user")), "volgstream_eigen": bool(c.get("stream_url")),
                              "volgsnelheid": c.get("track_speed"), "omgekeerd": bool(c.get("track_invert")),
                              "kader": c.get("track_frame"), "afstelling": c.get("track_tune"),
-                             "grenzen": bool(c.get("track_limits")), "geleerd": c.get("track_learned")})
+                             "grenzen": bool(c.get("track_limits")), "geleerd": c.get("track_learned"),
+                             "model": caminfo_public(c)})
         info = _telem_info()
         out["instellingen"] = json.dumps({"tegels": cfg.get("preset_count"), "cameras": cams_out,
                                           "functies": info.get("functies"), "profielen": info.get("profielen"),
@@ -1170,6 +1173,72 @@ def camstatus_probe(cam):
         camstatus_set(cam["id"], True)
     except Exception as e:  # noqa: BLE001
         camstatus_set(cam["id"], False, f"niet bereikbaar ({e})")
+        return
+    caminfo_maybe(cam)
+
+
+# ---------------------------------------------------------------- cameratype (🧑 13 dec 2026: voor de statistiek)
+# Welk model en welke firmware een camera heeft, zodat in de statistiek te zien is op welke camera's het volgen
+# goed of slecht gaat. Uitgelezen zodra een camera bereikbaar is (camstatus_loop), daarna hooguit eens per
+# CAMINFO_EVERY opnieuw (firmware-update) en na een ander adres. Bewaard als `cam_info` in cameras.json (beschermd
+# tegen POST /api/config, zoals track_learned). Nooit de apparaatnaam, het serienummer of het MAC-adres.
+CAMINFO_EVERY = 7 * 86400
+CAMINFO_RETRY = 600          # mislukt (geen VISCA en geen HTTP-antwoord): 10 min niet opnieuw
+CAMINFO_TRIED = {}           # cam_id -> tijd van de laatste poging
+CAMINFO_LOCK = threading.Lock()
+
+
+def read_caminfo(cam):
+    """{vendor_id, model_id, rom} via VISCA en/of {model, firmware} via HTTP; {} als geen van beide lukt."""
+    info = {}
+    try:
+        with _backup.visca_session(cam) as sock:
+            info.update(_backup.read_version(sock))
+    except Exception:  # noqa: BLE001
+        pass          # geen VISCA, of de camera kent de versie-opvraag niet
+    if (cam.get("protocol") or "http") == "http":
+        try:
+            info.update(_backup.parse_device_conf(http_get(cam, "/cgi-bin/param.cgi?get_device_conf")))
+        except Exception:  # noqa: BLE001
+            pass
+    return info
+
+
+def caminfo_maybe(cam, force=False):
+    """Cameratype uitlezen als dat nog niet bekend is (of oud, of van een ander adres). Op de achtergrond."""
+    cid = cam.get("id")
+    if not cid or JOB.get("running") or PRACTICE.get("on"):
+        return
+    old = cam.get("cam_info") or {}
+    fresh = old.get("host") == cam.get("host") and time.time() - (old.get("gelezen") or 0) < CAMINFO_EVERY
+    with CAMINFO_LOCK:
+        if (fresh and not force) or time.time() - CAMINFO_TRIED.get(cid, 0) < CAMINFO_RETRY:
+            return
+        CAMINFO_TRIED[cid] = time.time()
+
+    def run():
+        info = read_caminfo(cam)
+        if not info:
+            return
+        info.update(host=cam.get("host"), gelezen=int(time.time()))
+        try:
+            with LOCK:
+                cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+                c = next((c for c in cfg.get("cameras", []) if c.get("id") == cid), None)
+                if c is None or c.get("host") != cam.get("host"):
+                    return
+                c["cam_info"] = info
+                _write(cfg)
+        except (OSError, ValueError):
+            pass
+    threading.Thread(target=run, name="cameratype", daemon=True).start()
+
+
+def caminfo_public(cam):
+    """Cameratype zonder adres of tijd: voor de statistiek. None als het (nog) niet bekend is."""
+    ci = cam.get("cam_info") or {}
+    out = {k: ci[k] for k in ("model", "firmware", "vendor_id", "model_id", "rom") if ci.get(k)}
+    return out or None
 
 
 def camstatus_loop():
@@ -1951,7 +2020,9 @@ def telem_session(t):
     try:
         ids = [c.get("id") for c in (load_config().get("cameras") or [])]
         n = ids.index(t.cam_id) + 1 if t.cam_id in ids else 0
-        s = t.summary({"camera": f"Camera {n}" if n else "Camera ?", "oefenstand": PRACTICE["on"]})
+        cam = (load_config().get("cameras") or [])[n - 1] if n else {}
+        s = t.summary({"camera": f"Camera {n}" if n else "Camera ?", "oefenstand": PRACTICE["on"],
+                       "camera_model": caminfo_public(cam)})
         if s.get("gemeten_s", 0) >= 10:
             TEL.session(s)
     except Exception:  # noqa: BLE001
@@ -3005,7 +3076,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not str(cam.get("user") or "").strip():
                     cam["password"] = ""
                 # uitgelezen posities/beeld alleen via de back-uptaken wijzigen, nooit via een (mogelijk verouderd) scherm
-                for key in ("saved_positions", "saved_image", "preset_capacity", "track_learned"):
+                for key in ("saved_positions", "saved_image", "preset_capacity", "track_learned", "cam_info"):
                     cam.pop(key, None)
                     if key in existing.get(cam.get("id"), {}):
                         cam[key] = existing[cam["id"]][key]
