@@ -35,6 +35,7 @@ fi
 
 echo "== Statistiek (app-kant; de website staat in de privé-repo ptz-statistiek)"
 uit="$(python3 docs/tools/telemetrie_test.py 2>&1)" || { echo "$uit" | grep -v '^OK '; fout=1; }
+uit="$(python3 docs/tools/cameratype_test.py 2>&1)" || { echo "$uit" | grep -v '^OK '; fout=1; }
 
 echo "== Geen geheimen of lokale data in git"
 for p in cameras.json thumbs toegang.json workspaces.json activiteit.log volgen.csv volgen.1.csv telemetrie.json telemetrie; do

@@ -9,7 +9,9 @@ Wat er gaat (alles met een willekeurig installatie-ID, nooit namen, IP-adressen 
 presetnamen, beelden of gezichten):
 
 * **Dagelijks seintje** (`/v1/ping`): versie, besturingssysteem, soort installatie, aantal camera's, minuten dat
-  de app aanstond, minuten volgen, aantal opgeroepen presets, welke functies aan staan.
+  de app aanstond, minuten volgen, aantal opgeroepen presets, welke functies aan staan, en per camera het
+  cameratype (`camera_modellen`: model, firmware, VISCA-fabrikant/model-ID/ROM; sinds 13 dec 2026, nooit de
+  apparaatnaam, het serienummer of het adres).
 * **Samenvatting per volgsessie** (`/v1/sessie`, `tracker.SessionStats`): hoe goed het volgen ging (buiten het
   kader, uit beeld, afwijking, richtingwissels, …) plus de afstelling en de gemeten draaisnelheid.
 * **Stabiliteit** (in het dagelijkse seintje, sinds 11 dec 2026): fouten per soort uit het activiteitenlog

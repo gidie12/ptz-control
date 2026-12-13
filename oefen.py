@@ -296,6 +296,8 @@ def visca_server(cam, port=0):
             return b"\x90\x50" + nib(p["zoom"], 4) + b"\xff"
         if m == b"\x81\x09\x04\x48":
             return b"\x90\x50" + nib(p["focus"], 4) + b"\xff"
+        if m == b"\x81\x09\x00\x02":                             # versie: fabrikant, model, ROM, socket (verzonnen)
+            return b"\x90\x50\x00\x01\x05\x19\x02\x10\x02\xff"
         if m == b"\x81\x09\x04\x38":
             return b"\x90\x50" + (b"\x02" if cam.af else b"\x03") + b"\xff"
         return ack
@@ -321,6 +323,9 @@ def http_server(cam, port=0):
         def do_GET(self):
             if self.path.startswith("/snapshot.jpg"):
                 body, ctype = cam.jpeg(), "image/jpeg"
+            elif "get_device_conf" in self.path:             # verzonnen, in de vorm van PTZOptics' param.cgi
+                body = b'devname="' + cam.name.encode() + b'"\ndevtype="OEFENCAMERA-20X"\nversioninfo="oefen 1.0"\nserial_num="OEF123"\n'
+                ctype = "text/plain"
             else:
                 q = self.path.split("?", 1)[-1].split("&")
                 cam.log.append(self.path)

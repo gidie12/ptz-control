@@ -176,6 +176,47 @@ t.forget_learned()
 check("forget_learned: opnieuw meten", not t.ctrl.gain_known and t.ctrl.sign == 0 and "c" not in T.LEARNED
       and st7[-1]["meas"]["mem"] is False)
 t.stop(); t.join(2)
+check("forget_learned: ook de beeldhoek opnieuw meten", t.ctrl.fov_k == 1.0 and not t.ctrl.fov_k_known)
+
+# 7b. beeldhoek meten (meetlog Camera 3, 13 dec 2026: het beeld was breder dan de zoom zei)
+lk = T.norm_learned({"sign": 1, "gain": 0.5, "spd": {}, "fov_k": 1.8})
+check("norm_learned: fov_k blijft", lk.get("fov_k") == 1.8)
+check("norm_learned: onzinnige fov_k valt weg", "fov_k" not in T.norm_learned({"sign": 1, "gain": 0.5, "fov_k": 99})
+      and "fov_k" not in T.norm_learned({"sign": 1, "gain": 0.5, "fov_k": "x"}))
+c = T.PanFollower(learned=lk)
+c.observe([], 8192)
+check("onthouden fov_k: beeldhoek = zoom × fov_k", abs(c.fov - T.fov_of(8192) * 1.8) < 1e-6
+      and c.learned()["fov_k"] == 1.8)
+# camera draait met wisselende snelheid, persoon staat stil; het beeld is echt 2× zo breed als de zoom zegt
+c = T.PanFollower(learned={"sign": 1, "gain": 1.0})
+z = 8192
+true_fov, lat = T.fov_of(z) * 2.0, 0.3
+c.observe([], z)
+def cam_deg(t):           # draaien, stilstaan, terug: knikken waaraan de schaal te meten is
+    ph = t % 6.0
+    return 4.0 * (min(ph, 2.0) - max(0.0, min(ph, 5.0) - 3.0))
+polls, now = [], 0.0
+for i in range(int(40 / 0.125)):
+    now = i * 0.125
+    polls.append((now, cam_deg(now) * T.COUNTS_PER_DEG))
+    polls = [p for p in polls if now - p[0] < 6]
+    c._measure(now, 0.5 - cam_deg(now - lat) / true_fov, polls)   # alleen het meten (de camera volgt hier niets)
+check("beeldhoek gemeten: fov_k ≈ 2 (%.2f)" % c.fov_k, c.fov_k_known and 1.6 < c.fov_k < 2.4)
+# draait (panning), staat binnen het kader maar naast de doelpositie, gevraagde snelheid < een halve stap:
+# toch de kleinste stap tot hij in de stopzone is (anders bleef hij hangen op stap 0)
+c = T.PanFollower(learned={"sign": 1, "gain": 1.0})
+c.observe([], 16384)                       # helemaal ingezoomd: één stap is veel beeld
+c.panning = True
+st_ = [c.steer(0.125 * i, 0.58, 0.52, 0.64, {"l": 0.3, "r": 0.7, "x": 0.5}) for i in range(3)]
+check("naast de doelpositie: kleinste stap i.p.v. stilstaan (%s)" % st_, st_[0] == 1)
+# loopt (volgens de schatting) naar rechts maar staat al links van de doelpositie: niet doordraaien naar rechts
+c = T.PanFollower(learned={"sign": 1, "gain": 1.0})
+c.observe([], 0)
+c.panning, c.walk_dir, c.walk_since = True, 1, -5.0
+c.move = 0.3
+c.last_x, c.eye, c.img_v = (0.2, -0.125), 0.2, 0.3
+s_ = c.steer(0.0, 0.2, 0.17, 0.23, {"l": 0.3, "r": 0.7, "x": 0.5})
+check("camera de persoon voorbij: loopsnelheid telt niet meer (%s)" % s_, s_ <= 0)
 # meetlog: nieuwe kolommen (verstuurd, grens, tijden)
 pn = os.path.join(TMP, "volgen-nieuw.csv")
 Ln = T.TrackLog(pn); Ln.write("c", dict(d, sent=-2, limit="links", det_ms=152.4, proc_ms=21.6))

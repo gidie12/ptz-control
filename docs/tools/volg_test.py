@@ -193,6 +193,7 @@ def main():
              ("15°, zoom niet te lezen", {"fov": 15, "zoom": False}),
              ("30°, beeldhoek 40% te smal geschat", {"fov": 30, "fov_err": 0.6}),
              ("30°, beeldhoek 60% te breed geschat", {"fov": 30, "fov_err": 1.6}),
+             ("25°, beeldhoek 2× te smal, kerk", {"fov": 25, "fov_err": 0.5, "table": KERK}),
              ("30°, camera telt andersom", {"fov": 30, "csign": -1}),
              ("30°, camera 1,7°/s per stap", {"fov": 30, "deg_step": 1.7}),
              ("30°, camera 8°/s per stap", {"fov": 30, "deg_step": 8.0}),
