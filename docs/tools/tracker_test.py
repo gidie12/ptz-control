@@ -397,6 +397,16 @@ pm = T.PanFollower(max_speed=6, learned={"sign": 1, "gain": 0.5, "fov_k": 1.5})
 pm._fov_update(pm.fov_k / 2.5)
 check("beeldhoek: onthouden waarde telt mee in de mediaan", abs(pm.fov_k - 1.5) < 0.05)
 
+# 🧑 langs iemand die stilstaat en er anders uitziet: niet bij hem blijven hangen (14 dec 2026, volg_sim)
+sw = T.CameraTracker({"id": "w"}, "x", DetLed(), lambda a, g: None, lambda s: None, {"max_speed": 6})
+sw.own, sw.others = 0.05, 0.6
+walker, stander = (0.6, 0.5, 0.09, 0.8, 0.9), (0.52, 0.5, 0.09, 0.8, 0.9)
+r = sw._steady((0, True), [walker, stander], [(0.08, 0.05), (0.02, 0.7)], 0.15, 10.0)
+check("langs een ander die stilstaat: blijft bij de gevolgde persoon", r == (0, True))
+sw.switch = None
+r = sw._steady((0, True), [walker, stander], [(0.08, 0.05), (0.02, 0.12)], 0.15, 10.0)
+check("lijkt de voortzetting wel op hem (tweeling): eerst vasthouden", r == (1, False))
+
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")

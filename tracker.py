@@ -1659,6 +1659,14 @@ class CameraTracker(threading.Thread):
         if stay is None:
             self.switch = None
             return choice
+        # 🧑 alleen vasthouden als de voortzetting hém kan zijn (14 dec 2026, volg_sim: rood liep langs de
+        # stilstaande groen, de camera bleef bij groen staan en rood liep uit beeld). Bij de tweeling op het
+        # ledscherm lijkt de voortzetting op hem; iemand die er duidelijk anders uitziet houden we niet vast.
+        lim = Identity.limit(self.own, self.others)
+        ds = cands[stay][1]
+        if i != stay and lim is not None and ds is not None and ds > lim * 1.3:
+            self.switch = None
+            return choice
         if i == stay:
             # bevestigd dat hij het is: wisselen gaat niet door. Wees het gezicht een ander aan, dan telt alleen
             # een gezicht als tegenbewijs (kleding zegt minder)
