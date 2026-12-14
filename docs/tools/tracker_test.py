@@ -336,6 +336,67 @@ check("ledbeeld af en toe beter: geen heen-en-weer", len(xs) > 5 and sum(abs(x -
 st = T.CameraTracker({"id": "s", "name": "S"}, "x", DetLed(), lambda a, g: None, lambda s: None, {"max_speed": 6})
 check("zoekstraal hangt af van de breedte", st.REACH_BASE + 0.2 * st.REACH_W < 0.26)
 
+# 🧑 uitsnede rond de gevolgde persoon (14 dec 2026)
+class CropDet:
+    kind, note, crops = "test", "", True
+    def __init__(self): self.calls = []
+    def detect(self, f, small=False):
+        self.calls.append((f.shape[1], small))
+        w = f.shape[1]
+        out = []
+        for px, pw in ((400, 40), (60, 40)):            # personen in pixels van het hele beeld (640 breed)
+            off = self.off
+            l, r = px - pw / 2 - off, px + pw / 2 - off
+            if r <= 0 or l >= w:
+                continue
+            l, r = max(0, l), min(w, r)
+            out.append(((l + r) / 2 / w, 0.5, (r - l) / w, 0.6, 0.9))
+        return out
+cd = CropDet()
+ct = T.CameraTracker({"id": "c"}, "x", cd, lambda a, g: None, lambda s: None, {"max_speed": 6})
+frame = np.zeros((360, 640, 3), np.uint8)
+cd.off = 0
+ct.box, ct.target, ct.last_seen = None, None, 0
+full = ct._detect(frame, 1.0)
+check("uitsnede: zonder doel het hele beeld", cd.calls[-1] == (640, False) and len(full) == 2)
+ct.box, ct.target, ct.last_seen = (400 / 640, 0.5, 40 / 640, 0.6), 400 / 640, 10.0
+ct.view_n = 0
+got = []
+for k in range(6):
+    v = ct._view(10.1); ct.view_n -= 1             # _view telt zelf; hieronder via _detect
+    cd.off = 0 if v is None else int(v[0] * 640)
+    got.append((ct._detect(frame, 10.1), cd.calls[-1]))
+crops = [g for g in got if g[1][1]]
+check("uitsnede: 2 van de 3 beelden een strook op de kleine maat", len(crops) == 4 and all(c[1][0] < 640 for c in crops))
+check("uitsnede: box terug in coördinaten van het hele beeld",
+      all(any(abs(p[0] - 400 / 640) < 0.005 and abs(p[2] - 40 / 640) < 0.005 for p in g[0]) for g in got))
+check("uitsnede: persoon ver weg valt erbuiten, hele beeld ziet hem wel",
+      all(len(g[0]) == 1 for g in crops) and all(len(g[0]) == 2 for g in got if not g[1][1]))
+ct.last_seen = 9.0
+check("uitsnede: even kwijt = hele beeld", ct._view(10.1) is None)
+ct.last_seen = 10.0
+with ct.lock: ct.pending = (0.5, None, 10.0, None)
+check("uitsnede: persoon aanklikken = hele beeld", ct._view(10.1) is None and ct._view(10.1) is None)
+with ct.lock: ct.pending = None
+ct.box = (400 / 640, 0.5, 0.3, 0.6)
+check("uitsnede: brede persoon (ingezoomd) = hele beeld", ct._view(10.1) is None and ct._view(10.1) is None)
+class OldDet:
+    kind, note = "test", ""
+    def detect(self, f): return []
+check("uitsnede: andere detector (zonder crops) nooit", T.CameraTracker({"id": "c"}, "x", OldDet(), None, None, {}).crops is False)
+
+# 🧑 beeldhoek rustiger meten: mediaan van de laatste schattingen (14 dec 2026)
+pf = T.PanFollower(max_speed=6)
+for _ in range(6):
+    pf._fov_update(pf.fov_k / 1.8)            # metingen zeggen steeds 1,8
+k0 = pf.fov_k
+pf._fov_update(pf.fov_k / 3.5)                # één uitschieter
+check("beeldhoek: één uitschieter verschuift fov_k nauwelijks (%.2f → %.2f)" % (k0, pf.fov_k), abs(pf.fov_k - k0) / k0 < 0.03)
+check("beeldhoek: komt bij de mediaan uit", 1.6 < k0 < 1.9)
+pm = T.PanFollower(max_speed=6, learned={"sign": 1, "gain": 0.5, "fov_k": 1.5})
+pm._fov_update(pm.fov_k / 2.5)
+check("beeldhoek: onthouden waarde telt mee in de mediaan", abs(pm.fov_k - 1.5) < 0.05)
+
 import shutil
 shutil.rmtree(TMP, ignore_errors=True)
 print("ALLES OK" if ok else "ER ZIJN FOUTEN")

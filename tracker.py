@@ -96,6 +96,7 @@ class FrameGrabber(threading.Thread):
 # ---------------------------------------------------------------- persoonsdetectie
 YOLOX_FILE = "yolox_tiny.onnx"
 YOLOX_SIZE = 416        # invoermaat van yolox_tiny / yolox_nano
+CROP_SIZE = 320         # invoermaat voor een uitsnede rond de gevolgde persoon (zie CameraTracker._view)
 MIN_SCORE = 0.35
 
 
@@ -118,18 +119,24 @@ class Yolox:
     def __init__(self, path, size=YOLOX_SIZE):
         self.net = cv2.dnn.readNetFromONNX(path)
         self.size = size
-        grids, strides = [], []
-        for st in (8, 16, 32):
-            n = size // st
-            yv, xv = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-            grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
-            strides.append(np.full((n * n, 1), st))
-        self.grid = np.concatenate(grids).astype(np.float32)
-        self.stride = np.concatenate(strides).astype(np.float32)
+        self.grids = {}
 
-    def detect(self, frame, min_score=MIN_SCORE):
+    def _grid(self, size):
+        """Raster en stappen voor deze invoermaat (het model werkt ook op andere maten dan 416)."""
+        if size not in self.grids:
+            grids, strides = [], []
+            for st in (8, 16, 32):
+                n = size // st
+                yv, xv = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+                grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
+                strides.append(np.full((n * n, 1), st))
+            self.grids[size] = (np.concatenate(grids).astype(np.float32), np.concatenate(strides).astype(np.float32))
+        return self.grids[size]
+
+    def detect(self, frame, min_score=MIN_SCORE, size=None):
         h, w = frame.shape[:2]
-        size = self.size
+        size = size or self.size
+        grid, stride = self._grid(size)
         r = min(size / h, size / w)
         nw, nh = max(1, int(w * r)), max(1, int(h * r))
         pad = np.full((size, size, 3), 114, np.uint8)       # zoals YOLOX traint: links-boven, grijze rand
@@ -141,8 +148,8 @@ class Yolox:
         if not keep.any():
             return []
         out, score = out[keep], score[keep]
-        xy = (out[:, :2] + self.grid[keep]) * self.stride[keep] / r
-        wh = np.exp(out[:, 2:4]) * self.stride[keep] / r
+        xy = (out[:, :2] + grid[keep]) * stride[keep] / r
+        wh = np.exp(out[:, 2:4]) * stride[keep] / r
         boxes = [[float(x - bw / 2), float(y - bh / 2), float(bw), float(bh)] for (x, y), (bw, bh) in zip(xy, wh)]
         idx = cv2.dnn.NMSBoxes(boxes, score.tolist(), min_score, 0.45)
         res = []
@@ -190,11 +197,13 @@ class Detector:
         self.hog = cv2.HOGDescriptor()
         self.hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
 
-    def detect(self, frame):
+    def detect(self, frame, small=False):
+        """small = uitsnede rond de gevolgde persoon: YOLOX dan op CROP_SIZE (sneller, en de persoon staat
+        er groter in dan in het hele beeld op 416)."""
         h, w = frame.shape[:2]
         with self.lock:
             if self.kind == "yolox":
-                return self.model.detect(frame)
+                return self.model.detect(frame, size=CROP_SIZE if small else None)
             if self.kind == "yolo":
                 res = self.model(frame, classes=[0], conf=0.35, imgsz=640, device=self.device, verbose=False)[0]
                 res = res.cpu()
@@ -203,10 +212,10 @@ class Detector:
                     out.append(((x1 + x2) / 2 / w, (y1 + y2) / 2 / h, (x2 - x1) / w, (y2 - y1) / h, float(s)))
                 return out
             scale = 480.0 / w
-            small = cv2.resize(frame, (480, int(h * scale))) if w > 480 else frame
-            sw = small.shape[1]
-            sh = small.shape[0]
-            rects, weights = self.hog.detectMultiScale(small, winStride=(8, 8), padding=(8, 8), scale=1.05)
+            img = cv2.resize(frame, (480, int(h * scale))) if w > 480 else frame
+            sw = img.shape[1]
+            sh = img.shape[0]
+            rects, weights = self.hog.detectMultiScale(img, winStride=(8, 8), padding=(8, 8), scale=1.05)
             out = []
             for (x, y, rw, rh), s in zip(rects, weights):
                 s = float(s[0] if hasattr(s, "__len__") else s)
@@ -725,6 +734,7 @@ class PanFollower:
     FADE = 0.12        # staat hij zoveel (deel van het beeld) achter de doelpositie terwijl hij 'loopt', dan telt
                        # zijn loopsnelheid niet meer mee: de camera is hem dan al voorbij (meetlog 13 dec 2026)
     FOV_K = (0.25, 5.0)  # grenzen van de gemeten correctie op de beeldhoek uit de zoom
+    FOV_HIST = 7         # zoveel laatste schattingen van fov_k tellen mee (mediaan)
 
     def __init__(self, max_speed=6, tune=None, gain=None, learned=None):
         self.max_speed = max(1, int(max_speed))
@@ -738,6 +748,7 @@ class PanFollower:
         # gemeten correctie op de beeldhoek uit de zoom (fov_of is een schatting voor een 20x-lens; meetlog Camera 3,
         # 13 dec 2026: het beeld bleek een stuk breder). Wordt per camera onthouden: hoort bij het model/de lens.
         self.fov_k, self.fov_k_known = 1.0, False
+        self.fov_hist = []         # laatste schattingen van fov_k (mediaan, zie _measure)
         self.from_memory = False   # begonnen met wat een vorige keer geleerd is
         lr = norm_learned(learned)
         if lr:
@@ -748,6 +759,7 @@ class PanFollower:
             self.spd = dict(lr["spd"])
             if lr.get("fov_k"):
                 self.fov_k, self.fov_k_known = lr["fov_k"], True
+                self.fov_hist = [lr["fov_k"]] * 2   # onthouden telt mee: één afwijkende meting verschuift weinig
             self.from_memory = True
         self.zoom_fov = WIDE_FOV   # beeldhoek volgens de zoom, zonder correctie
         self.fov = WIDE_FOV
@@ -1002,9 +1014,7 @@ class PanFollower:
         if measured:
             if explains and 0.2 <= g <= 5.0:
                 # g < 1: het beeld schuift minder dan verwacht, dus het beeld is breder dan de zoom zegt
-                lo, hi = self.FOV_K
-                self.fov_k = max(lo, min(hi, self.fov_k * (1.0 / g) ** (0.5 if not self.fov_k_known else 0.3)))
-                self.fov_k_known = True
+                self._fov_update(g)
                 self.fov = self.zoom_fov * self.fov_k
             if lat_ok:
                 self._lat_to(cands[best])
@@ -1015,6 +1025,20 @@ class PanFollower:
         self.gain_known = True
         if lat_ok:
             self._lat_to(cands[best])
+
+    def _fov_update(self, g):
+        """🧑 Beeldhoek rustiger meten (14 dec 2026, meetlogs: binnen één sessie sprong fov_k tussen 1,2 en 2,1).
+        Elke meting geeft een schatting (fov_k ÷ g; g < 1 = het beeld schuift minder dan verwacht, dus breder dan
+        de zoom zegt); de mediaan van de laatste FOV_HIST telt, zodat één uitschieter weinig doet. De eerste
+        meting mag meteen ver (zoals vroeger)."""
+        lo, hi = self.FOV_K
+        self.fov_hist.append(max(lo, min(hi, self.fov_k / g)))
+        del self.fov_hist[:-self.FOV_HIST]
+        h = sorted(self.fov_hist)
+        n = len(h)
+        med = h[n // 2] if n % 2 else (h[n // 2 - 1] * h[n // 2]) ** 0.5
+        self.fov_k = max(lo, min(hi, self.fov_k * (med / self.fov_k) ** (0.5 if not self.fov_k_known else 0.3)))
+        self.fov_k_known = True
 
     def _lat_to(self, seen):
         """Omlaag snel, omhoog voorzichtig: te laag geschat geeft wat achterlopen, te hoog geschat slingeren."""
@@ -1166,7 +1190,8 @@ class TrackLog:
     (ruim 2,5 uur volgen met twee camera's) schuift het bestand door naar `<naam>.1.csv` en begint een nieuw."""
     COLS = ("tijd;klok;camera;x;afwijking;beeld_v;persoon_v;camera_v;gewenst_v;beeldhoek;gain;vertraging;stap;rand;"
             "draait;box_links;box_rechts;positie;verstuurd;grens;detectie_ms;verwerking_ms;gebaar;"
-            "x_ruw;personen;keus;beeld_leeftijd_ms;commando_ms;pan_ruw;pan_leeftijd_ms;zoom_ruw;sessie")
+            "x_ruw;personen;keus;beeld_leeftijd_ms;commando_ms;pan_ruw;pan_leeftijd_ms;zoom_ruw;sessie;"
+            "kader_links;kader_rechts;kader_doel;uitsnede")
     HEAD = "\ufeff" + COLS + "\n"
     MAX_LINES = 150000
     RETRY = 30.0         # s wachten na een schrijffout (bestand open in Excel op Windows) voor we het opnieuw proberen
@@ -1226,7 +1251,9 @@ class TrackLog:
                         n(d.get("proc_ms", 0), 0), str(d.get("arm", 0)),
                         opt(d.get("x_raw"), 3), opt(d.get("people"), 0), d.get("pick", ""),
                         opt(d.get("frame_ms"), 0), opt(d.get("cmd_ms"), 0), opt(d.get("pan_raw"), 0),
-                        opt(d.get("pan_ms"), 0), opt(d.get("zoom_raw"), 0), str(d.get("session", ""))]) + "\n"
+                        opt(d.get("pan_ms"), 0), opt(d.get("zoom_raw"), 0), str(d.get("session", "")),
+                        opt(d.get("frame_l"), 3), opt(d.get("frame_r"), 3), opt(d.get("frame_x"), 3),
+                        opt(d.get("view"), 2)]) + "\n"
         with self.lock:
             if self.failed_at is not None and clock() - self.failed_at < self.RETRY:
                 return
@@ -1375,6 +1402,13 @@ class CameraTracker(threading.Thread):
     LOST_STOP = 0.6      # s zonder doel -> pan stoppen
     LOST_AUTO = 6.0      # s zonder (automatisch gekozen) doel -> nieuw doel mogen kiezen; een aangeklikt doel blijft
     MIN_HEIGHT = 0.10    # kleinere personen (ver weg in een totaalshot) negeren
+    # 🧑 Uitsnede (14 dec 2026, meetlogs: 4–6,7 detecties/s i.p.v. 8, 140–235 ms per detectie, met twee camera's
+    # trager omdat ze de detector delen): zolang hij net gezien is, 2 van de 3 beelden alleen een strook rond
+    # hem op CROP_SIZE (~40 % sneller dan het hele beeld op 416, en een persoon van ~18 % van de beeldhoogte
+    # wordt dan nog gevonden). Elk derde beeld, en altijd bij zoeken/kwijt/aanklikken, het hele beeld.
+    CROP_EVERY = 3       # 1 op de 3 beelden het hele beeld
+    CROP_HALF = 0.25     # minimale halve breedte van de strook (deel van de beeldbreedte)
+    CROP_MAX = 0.8       # breder dan dit: dan gewoon het hele beeld
     PICK_NEAR = 0.55     # aangeklikt: zo verschillend mag hij er hooguit uitzien als hij nog op die plek staat
     PICK_ANY = 0.38      # … en zo verschillend als hij ergens anders in het beeld staat
     PICK_WAIT = 20.0     # s zoeken naar een aangeklikte persoon voor we het opgeven
@@ -1423,6 +1457,11 @@ class CameraTracker(threading.Thread):
         self.own = None           # hoeveel zijn eigen uiterlijk van beeld tot beeld verschilt
         self.others = None        # hoe verschillend de mensen om hem heen eruitzien
         self.alone_since = None   # sinds wanneer hij de enige in de buurt is (dan is leren veilig)
+        self.view = (0.0, 1.0)    # welk deel van de beeldbreedte de detector dit beeld zag (uitsnede)
+        self.view_n = 0
+        self.view_crop = 0        # aantal beelden op een uitsnede (sessiesamenvatting)
+        self.crops = getattr(detector, "crops", getattr(detector, "kind", "") in ("yolox", "yolo")) and \
+            os.environ.get("PTZ_TRACK_CROP", "1") != "0"
         self.sure_seen = 0.0      # wanneer zijn uiterlijk het voor het laatst bevestigde
         self.picked = False       # doel is aangeklikt (blijft, ook als hij even weg is)
         self.pending = None       # (cx, hist, sinds, gezicht) aangeklikte persoon die we nog moeten vinden
@@ -1465,7 +1504,7 @@ class CameraTracker(threading.Thread):
             c = self.ctrl
             c.sign, c._votes, c.spd, c.from_memory = 0, 0, {}, False
             c.gain, c.gain_known = 1.0, False
-            c.fov_k, c.fov_k_known = 1.0, False
+            c.fov_k, c.fov_k_known, c.fov_hist = 1.0, False, []
             c.fov = c.zoom_fov
             if self.cam_id:
                 LEARNED.pop(self.cam_id, None)
@@ -1576,7 +1615,11 @@ class CameraTracker(threading.Thread):
         """Leert hoe de gevolgde persoon eruitziet, alleen van beelden waarin zeker is wie hij is: zijn
         uiterlijk bevestigde het, of hij is al een seconde de enige in de buurt. Twee mensen die elkaar
         kruisen leren hem dus nooit de verkeerde aan."""
-        alone = sum(1 for c in cands if c[0] < reach * 1.5) == 1
+        last = self.box
+        if last is not None and not (self.view[0] <= last[0] - reach * 1.5 and last[0] + reach * 1.5 <= self.view[1]):
+            alone = self.alone_since is not None   # uitsnede ziet niet de hele buurt: niets nieuws over 'alleen'
+        else:
+            alone = sum(1 for c in cands if c[0] < reach * 1.5) == 1
         if not alone:
             self.alone_since = None
         elif self.alone_since is None:
@@ -1665,6 +1708,49 @@ class CameraTracker(threading.Thread):
             if len(self.face_refs) >= self.FACE_GALLERY:
                 del self.face_refs[1]
             self.face_refs.append(f)
+
+    def _view(self, now):
+        """Welk deel van de beeldbreedte de detector dit beeld krijgt: (links, rechts), of None = het hele beeld."""
+        self.view_n += 1
+        if not self.crops or self.box is None or self.target is None or self.view_n % self.CROP_EVERY == 0:
+            return None
+        with self.lock:
+            if self.pending is not None:
+                return None
+        gone = now - self.last_seen
+        if gone > 0.3:
+            return None
+        cx, w = self.box[0], self.box[2]
+        half = max(self.CROP_HALF, w * 1.5 + 0.1 + abs(self.ctrl.rate) * 0.3)
+        if half * 2 >= self.CROP_MAX:
+            return None
+        a, b = cx - half, cx + half
+        if a < 0:
+            a, b = 0.0, half * 2
+        if b > 1:
+            a, b = 1 - half * 2, 1.0
+        return a, b
+
+    def _detect(self, frame, now):
+        """Personen zoeken, in het hele beeld of in een strook rond de gevolgde persoon (zie CROP_EVERY).
+        Boxen altijd in coördinaten van het hele beeld."""
+        v = self._view(now)
+        if v is None:
+            self.view = (0.0, 1.0)
+            return self.detector.detect(frame)
+        self.view_crop += 1
+        w = frame.shape[1]
+        x0, x1 = int(v[0] * w), int(round(v[1] * w))
+        self.view = (x0 / w, x1 / w)
+        cw = (x1 - x0) / w
+        out = []
+        for cx, cy, bw, bh, sc in self.detector.detect(frame[:, x0:x1], small=True):
+            l, r = cx - bw / 2, cx + bw / 2
+            # afgesneden door de rand van de strook (niet van het beeld): een half mens, niet meetellen
+            if (l <= 0.005 and x0 > 0) or (r >= 0.995 and x1 < w):
+                continue
+            out.append((self.view[0] + cx * cw, cy, bw * cw, bh, sc))
+        return out
 
     def _pick(self, people, frame, now):
         people = [p for p in people if p[3] > self.MIN_HEIGHT]
@@ -1787,7 +1873,8 @@ class CameraTracker(threading.Thread):
         fc = self.frame_cfg
         s.update({"afstelling": tune, "kader_breedte": round(fc["r"] - fc["l"], 3), "kader_x": round(fc["x"], 3),
                   "detector": getattr(self.detector, "kind", ""), "aangeklikt": bool(self.picked),
-                  "gezicht": bool(self.face_refs), "grenzen": bool(self.poller and self.poller.limits)})
+                  "gezicht": bool(self.face_refs), "grenzen": bool(self.poller and self.poller.limits),
+                  "uitsnede_pct": round(100 * self.view_crop / self.view_n, 1) if self.view_n else 0})
         return s
 
     def _log(self, dbg, timing, raw=None):
@@ -1801,6 +1888,11 @@ class CameraTracker(threading.Thread):
         lim = self.at_limit if self.at_limit and self.poller and self.poller.blocked(self.at_limit) else None
         d["limit"] = "" if not lim else "links" if lim == "left" else "rechts"
         d["det_ms"], d["proc_ms"] = timing
+        with self.lock:
+            fc = self.frame_cfg
+        # 🧑 kader zoals ingesteld (14 dec 2026: nodig om sessies te vergelijken) en hoe breed de uitsnede was
+        d["frame_l"], d["frame_r"], d["frame_x"] = fc["l"], fc["r"], fc["x"]
+        d["view"] = None if self.view == (0.0, 1.0) else self.view[1] - self.view[0]
         d.update(raw or {})
         if self.poller:
             polls, zoom = self.poller.recent()
@@ -1875,7 +1967,7 @@ class CameraTracker(threading.Thread):
             last_ts = ts
             last_det = clock()
             try:
-                people = self.detector.detect(frame)
+                people = self._detect(frame, last_det)
                 det_ms = (clock() - last_det) * 1000
             except Exception as e:  # noqa: BLE001
                 self._hold()
