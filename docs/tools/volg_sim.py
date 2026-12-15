@@ -149,8 +149,9 @@ class HeadDetector:
     """Vindt de getekende hoofden; box = hoofd tot voeten, zoals een echte detector een persoon geeft."""
     kind = "sim"
     note = ""
+    crops = True        # werkt ook op een uitsnede (CameraTracker._view), zoals YOLOX
 
-    def detect(self, frame):
+    def detect(self, frame, small=False):
         h, w = frame.shape[:2]
         mask = cv2.inRange(frame, np.array(SKIN) - 3, np.array(SKIN) + 3)
         n, _, stats, cent = cv2.connectedComponentsWithStats(mask)
@@ -161,7 +162,7 @@ class HeadDetector:
                 continue
             cx = (x + bw / 2) / w
             top = y / h
-            out.append((cx, (top + 0.94) / 2, 0.09, 0.94 - top, 0.9))
+            out.append((cx, (top + 0.94) / 2, 0.09 * W / w, 0.94 - top, 0.9))   # 9 % van het hele beeld
         return out
 
 

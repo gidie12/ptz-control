@@ -65,6 +65,11 @@ def _data_dir():
         exe_dir = os.path.abspath(os.path.join(exe_dir, "..", "..", ".."))   # map waar de .app in staat
     if os.path.isfile(os.path.join(exe_dir, "cameras.json")):
         return exe_dir
+    return _data_dir_std()
+
+
+def _data_dir_std():
+    """De vaste map per gebruiker voor de losse app (%APPDATA%, Application Support of ~/.local/share)."""
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
     elif sys.platform == "darwin":
@@ -162,6 +167,17 @@ def _write(cfg):
 def save_config(cfg):
     with LOCK:
         _write(cfg)
+
+
+def _data_kind():
+    """Welke soort map met instellingen (zonder pad: dit komt in het activiteitenlog en kan in een melding mee)."""
+    if os.environ.get("PTZ_DATA"):
+        return "eigen map (PTZ_DATA)"
+    if not FROZEN:
+        return "map van de broncode"
+    if os.path.normcase(os.path.abspath(DATA_DIR)) != os.path.normcase(os.path.abspath(_data_dir_std())):
+        return "draagbaar (naast de app)"
+    return "standaard"
 
 
 def find_camera(ref):
@@ -3006,7 +3022,14 @@ class Handler(BaseHTTPRequestHandler):
             body.pop("pad_cal_set", None)
             body.pop("obs", None)  # OBS-koppeling (stream starten/stoppen) is verwijderd
             body.pop("scenes", None)  # scènes zijn verwijderd
+            allow_empty = body.pop("allow_empty", None) is True
             old_cfg = load_config()
+            # 🧑 beveiliging (14 dec 2026, na een leeggeraakte workspace bij de gebruiker): een opslag zonder camera's
+            # over een workspace mét camera's alleen als iemand in Camera's zelf alles weghaalde (allow_empty).
+            # Een scherm met een lege of verouderde cfg kan zo niet alles wissen.
+            if not body["cameras"] and old_cfg.get("cameras") and not allow_empty:
+                return self._send(409, {"error": "Opslaan geweigerd: dit zou alle camera's uit workspace "
+                                                 f"{_ws_name(WS['active'])} verwijderen. Herlaad de pagina."})
             old_yt = (old_cfg.get("youtube") or {}).get("channel", "")
             yt = body.get("youtube") if isinstance(body.get("youtube"), dict) else old_cfg.get("youtube")
             if yt:
@@ -3692,7 +3715,10 @@ def main():
     lan_url = f"http://{local_ip()}:{args.port}"
     STATE["server"] = f"{local_ip()}:{args.port}"
     STATE["app"] = {"frozen": FROZEN, "data_dir": DATA_DIR}
-    syslog(f"PTZ Control gestart (versie {UPD.snapshot().get('current') or 'onbekend'}, workspace {_ws_name(WS['active'])})")
+    _ncam = len(load_config().get("cameras") or [])
+    _cams = "1 camera" if _ncam == 1 else f"{_ncam} camera's"
+    syslog(f"PTZ Control gestart (versie {UPD.snapshot().get('current') or 'onbekend'}, workspace {_ws_name(WS['active'])}, "
+           f"{_cams}, map: {_data_kind()})")
     if args.port != wanted:
         _poort_gewijzigd(wanted, args.port)
     YT.start()
@@ -3706,7 +3732,7 @@ def main():
     srv.daemon_threads = True
     _signalen()
     print(f"PTZ Control draait op {url}  en  {lan_url}")
-    print(f"Instellingen en foto's: {DATA_DIR}  (workspace: {WS['active']})")
+    print(f"Instellingen en foto's: {DATA_DIR}  (workspace: {WS['active']}, {_cams})")
     print("Stoppen met Ctrl+C (of dit venster sluiten)")
     if args.open:
         threading.Timer(1.0, lambda: open_bediening(url)).start()

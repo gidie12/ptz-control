@@ -2150,6 +2150,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const ALL = "__all__";
 let cfg = { cameras: [], preset_count: 12 };
+let cfgLoaded = false;   // 🧑 pas opslaan als de echte instellingen geladen zijn (anders kan een lege cfg de workspace overschrijven)
 let view = null;            // camera-id of ALL
 let ctrlCam = null;         // camera in zijbalk (bij ALL: laatst gebruikte)
 let storeMode = false;
@@ -2194,7 +2195,10 @@ async function cmd(action, args = {}, camId = ctrlCam) {
 /* ================= config ================= */
 async function loadConfig() {
   const keepCal = typeof calKeep === "function" ? calKeep() : null;   // sticks afstellen: niet terugspringen tijdens slepen
-  cfg = await (await fetch("/api/config")).json();
+  const r = await fetch("/api/config");
+  if (!r.ok) throw new Error("instellingen laden mislukt (" + r.status + ")");
+  cfg = await r.json();
+  cfgLoaded = true;
   if (keepCal && padProfiles().some(p => p.id === keepCal.prof)) calPut(keepCal.cal, keepCal.set, keepCal.prof);
   cfg.preset_count ||= 12;
   $("#tileCount").value = cfg.preset_count;
@@ -2207,9 +2211,11 @@ async function loadConfig() {
   render(); renderBackup(); renderPadProfiles(); renderPadCam(); renderCtrlCam(); renderPadMap(); renderLoad(); renderCap(); renderKeyHints(); trkRender();
   if ($("#dlgCal").open) calRender();
 }
-async function saveConfig() {
+async function saveConfig(allowEmpty) {
+  if (!cfgLoaded) { toast("Instellingen zijn nog niet geladen; er is niets opgeslagen"); return; }
   const clean = JSON.parse(JSON.stringify(cfg));
   clean.cameras.forEach(c => delete c.thumbs);
+  if (allowEmpty) clean.allow_empty = true;   // 🧑 alleen als iemand in Camera's zelf alle camera's weghaalde
   await post("/api/config", clean);
 }
 
@@ -3263,7 +3269,11 @@ $("#btnSave").onclick = async () => {
     return o;
   }).filter(c => c.host);
   cfg.preset_count = Math.max(1, Math.min(244, +$("#presetCount").value || 12));
-  $("#dlg").close(); await saveConfig(); await loadConfig(); toast("Opgeslagen", true);   // opnieuw laden: wachtwoorden niet in het geheugen houden
+  const allGone = !cfg.cameras.length && Object.keys(old).length > 0;
+  if (allGone && !await askConfirm("Er staat geen camera meer in de lijst. Alle camera's en hun presets uit deze workspace verwijderen?", { title: "Alle camera's verwijderen?", yes: "Verwijderen", danger: true })) {
+    cfg.cameras = Object.values(old); return;
+  }
+  $("#dlg").close(); await saveConfig(allGone); await loadConfig(); toast("Opgeslagen", true);   // opnieuw laden: wachtwoorden niet in het geheugen houden
 };
 
 
@@ -6686,7 +6696,13 @@ $("#peDel").onclick = async () => {
   if ($("#dlgProfPick").open) { profPickSel = padProfileId(); profPickRender(); }
 };
 
-loadConfig().then(async () => {
+// 🧑 opstarten: blijven proberen tot de instellingen er zijn (nooit verder met een lege lijst, 14 dec 2026)
+(async () => {
+  for (let i = 0; ; i++) {
+    try { await loadConfig(); return; }
+    catch (e) { if (i === 1) toast("Instellingen laden mislukt, opnieuw proberen…"); await new Promise(r => setTimeout(r, 1500)); }
+  }
+})().then(async () => {
   connectEvents();
   await accessLoad();
   tabletApply(); render();
