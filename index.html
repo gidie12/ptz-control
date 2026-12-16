@@ -2184,12 +2184,42 @@ async function post(url, body) {
     return j;
   } catch { toast("Server niet bereikbaar"); return { ok: false }; }
 }
-async function cmd(action, args = {}, camId = ctrlCam) {
-  if (!camId) return;
-  if (viewOnly()) { if (action !== "stop") pinPrompt(); return; }   // 🔒 alleen kijken
-  const j = await post("/api/cmd", { cam: camId, action, args });
-  if (j && j.ok === false && j.error) toast(j.error);
-  return j;
+/* 🧑 Commando's per camera op volgorde (16 dec 2026: "bij klikken op pijltjes gaat hij soms door met bewegen").
+   Een korte klik stuurt move en meteen stop; als losse verzoeken tegelijk kon de stop eerder bij de camera zijn dan de
+   move, en dan bleef hij draaien. Nu wacht elk commando op het vorige voor dezelfde camera. Een move/zoom/focus die
+   nog wacht wordt vervangen door een nieuwere van dezelfde soort (de controller stuurt tot ~12 per seconde), een stop
+   nooit. Mislukt een stop, dan nog één keer proberen. */
+const CMD_Q = {};
+const CMD_MERGE = new Set(["move", "zoom", "focus"]);
+const isStop = (action, args) => action === "stop" || args?.dir === "stop";
+function cmd(action, args = {}, camId = ctrlCam) {
+  if (!camId) return Promise.resolve();
+  if (viewOnly()) { if (action !== "stop") pinPrompt(); return Promise.resolve(); }   // 🔒 alleen kijken
+  const q = CMD_Q[camId] ||= { busy: false, list: [] };
+  const last = q.list[q.list.length - 1];
+  if (last && last.action === action && CMD_MERGE.has(action) && !isStop(action, args) && !isStop(last.action, last.args)) {
+    last.args = args; return last.promise;   // nog niet verstuurd: alleen de nieuwste telt
+  }
+  let res; const promise = new Promise(r => res = r);
+  q.list.push({ action, args, promise, res });
+  cmdPump(camId);
+  return promise;
+}
+async function cmdPump(camId) {
+  const q = CMD_Q[camId];
+  if (q.busy) return;
+  q.busy = true;
+  while (q.list.length) {
+    const it = q.list.shift();
+    let j = await post("/api/cmd", { cam: camId, action: it.action, args: it.args });
+    if (isStop(it.action, it.args) && j && j.ok === false && !j.need_pin) {   // stop kwijt = camera blijft draaien
+      await new Promise(r => setTimeout(r, 300));
+      j = await post("/api/cmd", { cam: camId, action: it.action, args: it.args });
+    }
+    if (j && j.ok === false && j.error) toast(j.error);
+    it.res(j);
+  }
+  q.busy = false;
 }
 
 /* ================= config ================= */
